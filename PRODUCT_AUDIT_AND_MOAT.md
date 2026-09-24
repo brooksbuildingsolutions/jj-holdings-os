@@ -73,3 +73,4 @@ Passes, offers, acquisitions, rehab overruns and resales should feed the model s
 - No generic rehab presented as a property estimate.
 - No phone/email invented or guessed.
 - Investor Mode and Operator Mode use the same live deal record; only information density changes.
+- The Phase 5 production build must pass CI before the branch is treated as investor-ready.
