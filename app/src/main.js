@@ -63,6 +63,74 @@ const toDisplayNumber = (value) => {
   return Number.isInteger(num) ? String(num) : num.toFixed(1)
 }
 
+const STREET_ABBREVIATIONS = {
+  PKWY: 'PARKWAY',
+  PARKWAY: 'PARKWAY',
+  AVE: 'AVENUE',
+  AVENUE: 'AVENUE',
+  RD: 'ROAD',
+  ROAD: 'ROAD',
+  ST: 'STREET',
+  STREET: 'STREET',
+  DR: 'DRIVE',
+  DRIVE: 'DRIVE',
+  LN: 'LANE',
+  LANE: 'LANE',
+  BLVD: 'BOULEVARD',
+  BOULEVARD: 'BOULEVARD',
+  CT: 'COURT',
+  COURT: 'COURT',
+}
+
+const normalizeAddressForMatch = (value = '') => {
+  if (value === null || value === undefined) return ''
+  return String(value)
+    .replace(/[.,]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toUpperCase()
+    .replace(/\b(?:PKWY|AVE|RD|ST|DR|LN|BLVD|CT)\b/g, (match) => STREET_ABBREVIATIONS[match] || match)
+    .replace(/\b(?:PARKWAY|AVENUE|ROAD|STREET|DRIVE|LANE|BOULEVARD|COURT)\b/g, (match) => STREET_ABBREVIATIONS[match] || match)
+    .trim()
+}
+
+const normalizeNearbySale = (sale = {}) => {
+  const record = sale || {}
+  return {
+    ...record,
+    address: record.address || record.PROP_LOC || record.prop_loc || record.address_line1 || '—',
+    municipality: record.municipality || record.MUN_NAME || record.mun_name || '—',
+    sale_price: record.sale_price ?? record.SALE_PRICE ?? record.public_sale_price ?? null,
+    assessment: record.assessment ?? record.NET_VALUE ?? record.net_value ?? null,
+    year_built: record.year_built ?? record.YR_CONSTR ?? record.yr_constr ?? null,
+  }
+}
+
+const normalizeRiskContext = (intelligence) => {
+  const riskScreen = intelligence?.risk_screen || {}
+  const riskFlags = Array.isArray(intelligence?.risk_flags)
+    ? intelligence.risk_flags
+    : Array.isArray(riskScreen.risk_flags)
+      ? riskScreen.risk_flags
+      : typeof intelligence?.risk_flags === 'string'
+        ? [intelligence.risk_flags]
+        : typeof riskScreen.risk_flags === 'string'
+          ? [riskScreen.risk_flags]
+          : []
+
+  const environmentFacts = intelligence?.environment_facts || riskScreen.environment_facts || {}
+  const floodFacts = intelligence?.flood_facts || riskScreen.flood_facts || {}
+
+  return {
+    environmentFacts,
+    floodFacts,
+    riskFlags,
+    nearbyKnownContaminatedSites: environmentFacts.nearby_known_contaminated_sites || riskScreen.nearby_known_contaminated_sites || 'None identified in the current check',
+    screeningRadius: environmentFacts.screening_radius_miles ?? environmentFacts.screening_radius ?? riskScreen.screening_radius_miles ?? riskScreen.screening_radius ?? '0.25',
+    floodStatus: floodFacts.status || floodFacts.flood_status || riskScreen.flood_status || riskScreen.flood || 'Not flagged in current screen',
+  }
+}
+
 function renderConfigScreen() {
   root.innerHTML = `
     <div class="auth-shell">
@@ -250,11 +318,13 @@ function getPropertyRows() {
   return sortedProperties.map((property) => {
     const intelligence = getPropertyIntelligence(property.id)
     const score = Number(intelligence?.opportunity_score || 0)
+    const statusLabel = intelligence?.status || intelligence?.intelligence_status || (intelligence ? 'Analyzed' : 'Not analyzed')
+    const nextBestAction = intelligence?.next_best_action || intelligence?.next_action || 'Review property facts and source records'
     return `<tr>
       <td>${escapeHtml(property.address_line1 || '—')}</td>
       <td>${Number.isFinite(score) ? `${score}` : '—'}</td>
-      <td><span class="pill ${intelligence ? 'good' : 'warn'}">${escapeHtml(intelligence?.intelligence_status || (intelligence ? 'Analyzed' : 'Not analyzed'))}</span></td>
-      <td>${escapeHtml(intelligence?.next_action || 'Review property facts and source records')}</td>
+      <td><span class="pill ${intelligence ? 'good' : 'warn'}">${escapeHtml(statusLabel)}</span></td>
+      <td>${escapeHtml(nextBestAction)}</td>
       <td><button class="secondary mini" data-open-property="${property.id}">Open</button></td>
     </tr>`
   }).join('')
@@ -267,7 +337,7 @@ function propertyFactsTable(property, intelligence) {
     ['Land value', nestedValue(facts, 'land_value', '—')],
     ['Improvement value', nestedValue(facts, 'improvement_value', '—')],
     ['Last-year tax', nestedValue(facts, 'last_year_tax', '—')],
-    ['Public sale price', nestedValue(facts, 'public_sale_price', '—')],
+    ['Sale price', nestedValue(facts, 'sale_price', nestedValue(facts, 'public_sale_price', '—'))],
     ['Year built', nestedValue(facts, 'year_built', '—')],
     ['Acreage', nestedValue(facts, 'acreage', '—')],
     ['Building description', nestedValue(facts, 'building_description', '—')],
@@ -284,16 +354,17 @@ function dealNextAction(propertyId) {
 
 function propertyDetailView(property) {
   const intelligence = getPropertyIntelligence(property.id)
-  const risk = intelligence?.risk_screen || {}
+  const riskContext = normalizeRiskContext(intelligence)
   const market = intelligence?.market_facts || {}
-  const nearbySales = Array.isArray(market.nearby_public_sales) ? market.nearby_public_sales.slice(0, 8) : []
+  const nearbySales = Array.isArray(market.nearby_public_sales)
+    ? market.nearby_public_sales.map(normalizeNearbySale).slice(0, 8)
+    : []
   const sourceRows = state.sources.filter((source) => source.property_id === property.id)
-  const riskFlags = Array.isArray(risk.risk_flags) ? risk.risk_flags : typeof risk.risk_flags === 'string' ? [risk.risk_flags] : []
 
   const opportunityScore = Number(intelligence?.opportunity_score ?? 0)
   const timingScore = Number(intelligence?.timing_score ?? 0)
   const dataConfidence = Number(intelligence?.data_confidence ?? 0)
-  const economicsScore = Number(intelligence?.economics_data_score ?? intelligence?.economics_score ?? 0)
+  const economicsScore = Number(intelligence?.economics_score ?? intelligence?.economics_data_score ?? 0)
 
   return `
     <section class="panel property-detail">
@@ -320,7 +391,7 @@ function propertyDetailView(property) {
         </section>
         <section class="panel">
           <h3>NEXT ACTION</h3>
-          <p>${escapeHtml(intelligence?.next_action || dealNextAction(property.id) || 'Open the property and verify facts before an offer.')}</p>
+          <p>${escapeHtml(intelligence?.next_best_action || intelligence?.next_action || dealNextAction(property.id) || 'Open the property and verify facts before an offer.')}</p>
         </section>
       </div>
 
@@ -335,10 +406,10 @@ function propertyDetailView(property) {
           <div class="table-wrap">
             <table>
               <tbody>
-                <tr><th>Nearby known contaminated sites</th><td>${escapeHtml(risk.nearby_known_contaminated_sites || 'None identified in the current check')}</td></tr>
-                <tr><th>Screening radius</th><td>${escapeHtml((risk.screening_radius_miles || risk.screening_radius) ? `${risk.screening_radius_miles || risk.screening_radius} mi` : '0.25 mi')}</td></tr>
-                <tr><th>Risk flags</th><td>${escapeHtml(riskFlags.length ? riskFlags.join(', ') : 'No current risk flags')}</td></tr>
-                <tr><th>Flood status</th><td>${escapeHtml(risk.flood_status || risk.flood || 'Not flagged in current screen')}</td></tr>
+                <tr><th>Nearby known contaminated sites</th><td>${escapeHtml(riskContext.nearbyKnownContaminatedSites || 'None identified in the current check')}</td></tr>
+                <tr><th>Screening radius</th><td>${escapeHtml(riskContext.screeningRadius ? `${riskContext.screeningRadius} mi` : '0.25 mi')}</td></tr>
+                <tr><th>Risk flags</th><td>${escapeHtml(riskContext.riskFlags.length ? riskContext.riskFlags.join(', ') : 'No current risk flags')}</td></tr>
+                <tr><th>Flood status</th><td>${escapeHtml(riskContext.floodStatus || 'Not flagged in current screen')}</td></tr>
               </tbody>
             </table>
           </div>
@@ -348,7 +419,7 @@ function propertyDetailView(property) {
       <section class="panel" style="margin-top: 18px;">
         <h3>Nearby public-sale context</h3>
         <p class="sub">Public-record leads for comp research only, not an appraisal.</p>
-        ${nearbySales.length ? `<div class="table-wrap"><table><thead><tr><th>Address</th><th>Municipality</th><th>Public sale price</th><th>Assessment</th><th>Year built</th></tr></thead><tbody>${nearbySales.map((sale) => `<tr><td>${escapeHtml(sale.address || '—')}</td><td>${escapeHtml(sale.municipality || '—')}</td><td>${escapeHtml(toDisplayNumber(sale.public_sale_price))}</td><td>${escapeHtml(toDisplayNumber(sale.assessment))}</td><td>${escapeHtml(toDisplayNumber(sale.year_built))}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No nearby public-sale context available yet.</div>'}
+        ${nearbySales.length ? `<div class="table-wrap"><table><thead><tr><th>Address</th><th>Municipality</th><th>Sale price</th><th>Assessment</th><th>Year built</th></tr></thead><tbody>${nearbySales.map((sale) => `<tr><td>${escapeHtml(sale.address || '—')}</td><td>${escapeHtml(sale.municipality || '—')}</td><td>${escapeHtml(toDisplayNumber(sale.sale_price))}</td><td>${escapeHtml(toDisplayNumber(sale.assessment))}</td><td>${escapeHtml(toDisplayNumber(sale.year_built))}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No nearby public-sale context available yet.</div>'}
       </section>
 
       <section class="panel" style="margin-top: 18px;">
@@ -504,6 +575,7 @@ async function saveProperty(event) {
     if (typeof payload[key] === 'string') payload[key] = payload[key].trim()
     if (payload[key] === '') payload[key] = null
   }
+  if (payload.address_line1) payload.address_line1 = normalizeAddressForMatch(payload.address_line1)
   const { data, error } = await supabase.from('properties').insert(payload).select('id').single()
   if (error) { status.className = 'status error'; status.textContent = error.message; return }
   status.className = 'status success'; status.textContent = 'Property saved.'
