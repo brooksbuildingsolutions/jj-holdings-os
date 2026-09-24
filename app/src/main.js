@@ -9,8 +9,9 @@ const state = {
   deals: [],
   tasks: [],
   sources: [],
+  signals: [],
+  feeds: [],
   activeView: 'command',
-  loading: false,
 }
 
 const escapeHtml = (value = '') => String(value)
@@ -27,18 +28,27 @@ const fmtDate = (value) => {
   return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(date)
 }
 
+const fmtDateTime = (value) => {
+  if (!value) return '—'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '—'
+  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(date)
+}
+
+const daysUntil = (value) => {
+  if (!value) return null
+  const ms = new Date(value).getTime() - Date.now()
+  return Math.ceil(ms / 86400000)
+}
+
 function renderConfigScreen() {
   root.innerHTML = `
     <div class="auth-shell">
       <section class="auth-card">
-        <div class="eyebrow">JJ HOLDINGS OS · PHASE 2</div>
-        <h1>Secure app scaffold is ready</h1>
-        <p>The app is intentionally refusing to load real records until a Supabase project is connected.</p>
-        <div class="config-warning">
-          Missing <strong>VITE_SUPABASE_URL</strong> and/or <strong>VITE_SUPABASE_ANON_KEY</strong>.
-          Copy <code>.env.example</code> to <code>.env</code> inside the <code>app</code> folder and add the public project values.
-        </div>
-        <p>No service-role key belongs in the browser or this repository.</p>
+        <div class="eyebrow">JJ HOLDINGS OS</div>
+        <h1>Supabase connection required</h1>
+        <p>Add the public Supabase project URL and publishable key to <code>app/.env</code>.</p>
+        <div class="config-warning">Never place a secret/service-role key in the browser or repository.</div>
       </section>
     </div>`
 }
@@ -49,14 +59,10 @@ function renderLogin() {
       <section class="auth-card">
         <div class="eyebrow">PRIVATE ACQUISITION WORKSPACE</div>
         <h1>JJ Holdings OS</h1>
-        <p>Sign in to the secure Phase 2 workspace. Public sign-up is not exposed in this app.</p>
+        <p>Sign in to the secure acquisition workspace.</p>
         <form id="login-form">
-          <label>Email
-            <input id="email" type="email" autocomplete="email" required>
-          </label>
-          <label>Password
-            <input id="password" type="password" autocomplete="current-password" required>
-          </label>
+          <label>Email<input id="email" type="email" autocomplete="email" required></label>
+          <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
           <button class="primary" type="submit">Sign in</button>
         </form>
         <div id="login-status" class="status"></div>
@@ -66,158 +72,174 @@ function renderLogin() {
   document.querySelector('#login-form').addEventListener('submit', async (event) => {
     event.preventDefault()
     const status = document.querySelector('#login-status')
-    status.className = 'status'
     status.textContent = 'Signing in…'
-
-    const email = document.querySelector('#email').value.trim()
-    const password = document.querySelector('#password').value
-    const { error } = await supabase.auth.signInWithPassword({ email, password })
-
+    const { error } = await supabase.auth.signInWithPassword({
+      email: document.querySelector('#email').value.trim(),
+      password: document.querySelector('#password').value,
+    })
     if (error) {
       status.className = 'status error'
       status.textContent = error.message
-      return
     }
-
-    status.className = 'status success'
-    status.textContent = 'Signed in.'
   })
 }
 
 function propertyLabel(property) {
   if (!property) return 'Unknown property'
-  const city = property.municipality ? `, ${property.municipality}` : ''
-  return `${property.address_line1}${city}`
+  return `${property.address_line1}${property.municipality ? `, ${property.municipality}` : ''}`
+}
+
+function signalLabel(signal) {
+  if (signal.address_line1) return `${signal.address_line1}${signal.municipality ? `, ${signal.municipality}` : ''}`
+  return signal.facts?.title || signal.sheriff_number || signal.signal_type
+}
+
+function signalUrgency(signal) {
+  const days = daysUntil(signal.event_date)
+  if (signal.material_change) return 0
+  if (days !== null && days >= 0 && days <= 14) return 1
+  if (signal.review_status === 'New') return 2
+  return 3
+}
+
+function sourceHealth(feed) {
+  if (feed.last_error) return { text: 'Error', cls: 'bad' }
+  if (!feed.last_success_at) return { text: 'Not checked', cls: 'warn' }
+  const minutes = (Date.now() - new Date(feed.last_success_at).getTime()) / 60000
+  const expected = feed.poll_minutes || 1440
+  if (feed.automation_mode === 'poll' && minutes > expected * 3) return { text: 'Stale', cls: 'warn' }
+  return { text: 'Healthy', cls: 'good' }
 }
 
 function metricCards() {
   const activeDeals = state.deals.filter((deal) => !['Sold / closed', 'Hold / passed'].includes(deal.stage)).length
-  const openTasks = state.tasks.filter((task) => task.status !== 'Done').length
-  const verified = state.properties.filter((property) => property.verification_status === 'Verified').length
-
+  const newSignals = state.signals.filter((signal) => signal.review_status === 'New').length
+  const criticalSoon = state.signals.filter((signal) => {
+    const days = daysUntil(signal.event_date)
+    return days !== null && days >= 0 && days <= 14 && signal.review_status !== 'Ignored'
+  }).length
+  const healthyFeeds = state.feeds.filter((feed) => sourceHealth(feed).text === 'Healthy').length
   return `
     <div class="metrics">
-      <div class="card"><small>Properties</small><strong class="metric">${state.properties.length}</strong></div>
-      <div class="card"><small>Active deals</small><strong class="metric">${activeDeals}</strong></div>
-      <div class="card"><small>Open tasks</small><strong class="metric">${openTasks}</strong></div>
-      <div class="card"><small>Verified properties</small><strong class="metric">${verified}</strong></div>
+      <div class="card"><small>Live public signals</small><strong class="metric">${state.signals.length}</strong><span class="metric-note">${newSignals} new</span></div>
+      <div class="card"><small>Events ≤ 14 days</small><strong class="metric">${criticalSoon}</strong><span class="metric-note">review first</span></div>
+      <div class="card"><small>Active deals</small><strong class="metric">${activeDeals}</strong><span class="metric-note">${state.properties.length} properties</span></div>
+      <div class="card"><small>Source health</small><strong class="metric">${healthyFeeds}/${state.feeds.length}</strong><span class="metric-note">automated + research feeds</span></div>
     </div>`
 }
 
+function signalRows(signals, limit = 12) {
+  return signals.slice(0, limit).map((signal) => {
+    const days = daysUntil(signal.event_date)
+    const urgency = signal.material_change || (days !== null && days >= 0 && days <= 14)
+    return `<tr data-signal-row="${signal.id}">
+      <td><strong>${escapeHtml(signalLabel(signal))}</strong><div class="tiny">${escapeHtml(signal.county || signal.state || 'NJ')}</div></td>
+      <td>${escapeHtml(signal.signal_type.replaceAll('_', ' '))}</td>
+      <td>${fmtDate(signal.event_date)}${days !== null && days >= 0 ? `<div class="tiny">${days} day${days === 1 ? '' : 's'} away</div>` : ''}</td>
+      <td><span class="pill ${urgency ? 'warn' : ''}">${escapeHtml(signal.event_status || 'Published')}</span></td>
+      <td><span class="pill ${signal.review_status === 'New' ? 'warn' : signal.review_status === 'Promoted' ? 'good' : ''}">${escapeHtml(signal.review_status)}</span></td>
+      <td class="row-actions">
+        <a class="secondary mini" href="${escapeHtml(signal.source_url)}" target="_blank" rel="noreferrer">Source</a>
+        ${signal.review_status === 'New' ? `<button class="secondary mini" data-review-signal="${signal.id}">Reviewed</button>` : ''}
+        ${signal.address_line1 && signal.review_status !== 'Promoted' ? `<button class="primary mini" data-promote-signal="${signal.id}">Promote</button>` : ''}
+      </td>
+    </tr>`
+  }).join('')
+}
+
 function commandView() {
-  const upcoming = state.tasks
+  const urgent = [...state.signals]
+    .filter((signal) => signal.review_status !== 'Ignored')
+    .sort((a, b) => signalUrgency(a) - signalUrgency(b) || new Date(a.event_date || '2999-01-01') - new Date(b.event_date || '2999-01-01'))
+
+  const upcomingTasks = [...state.tasks]
     .filter((task) => task.status !== 'Done')
     .sort((a, b) => new Date(a.due_at || '2999-01-01') - new Date(b.due_at || '2999-01-01'))
     .slice(0, 6)
 
-  const dealRows = state.deals.slice(0, 8).map((deal) => {
-    const property = state.properties.find((item) => item.id === deal.property_id)
-    return `
-      <tr>
-        <td>${escapeHtml(propertyLabel(property))}</td>
-        <td><span class="pill">${escapeHtml(deal.stage || 'Research')}</span></td>
-        <td>${escapeHtml(deal.next_action || '—')}</td>
-        <td>${fmtDate(deal.deadline)}</td>
-      </tr>`
-  }).join('')
-
   return `
     ${metricCards()}
+    <section class="panel">
+      <div class="section-head">
+        <div><h3>Public-data opportunity queue</h3><p class="sub">New and time-sensitive public records appear here automatically. Verify material facts before acting.</p></div>
+        <button class="secondary" data-view-jump="signals">Open all signals</button>
+      </div>
+      ${urgent.length ? `<div class="table-wrap"><table><thead><tr><th>Property / signal</th><th>Type</th><th>Event</th><th>Status</th><th>Review</th><th>Action</th></tr></thead><tbody>${signalRows(urgent, 10)}</tbody></table></div>` : '<div class="empty">No signals yet.</div>'}
+    </section>
     <div class="grid-2">
       <section class="panel">
-        <div class="section-head">
-          <div><h3>Active acquisition pipeline</h3><p class="sub">Live records from the authenticated workspace.</p></div>
-        </div>
-        ${state.deals.length ? `
-          <div class="table-wrap"><table>
-            <thead><tr><th>Property</th><th>Stage</th><th>Next action</th><th>Deadline</th></tr></thead>
-            <tbody>${dealRows}</tbody>
-          </table></div>` : '<div class="empty">No deal records yet.</div>'}
+        <h3>Acquisition pipeline</h3>
+        <p class="sub">Promoted opportunities and active research.</p>
+        ${state.deals.length ? `<div class="table-wrap"><table><thead><tr><th>Property</th><th>Stage</th><th>Next action</th><th>Deadline</th></tr></thead><tbody>${state.deals.slice(0, 8).map((deal) => {
+          const property = state.properties.find((item) => item.id === deal.property_id)
+          return `<tr><td>${escapeHtml(propertyLabel(property))}</td><td><span class="pill">${escapeHtml(deal.stage)}</span></td><td>${escapeHtml(deal.next_action || '—')}</td><td>${fmtDate(deal.deadline)}</td></tr>`
+        }).join('')}</tbody></table></div>` : '<div class="empty">No active deals yet.</div>'}
       </section>
       <section class="panel">
-        <h3>Priority queue</h3>
-        <p class="sub">Next open tasks, ordered by due date.</p>
-        ${upcoming.length ? `<div class="table-wrap"><table>
-          <thead><tr><th>Task</th><th>Priority</th><th>Due</th></tr></thead>
-          <tbody>${upcoming.map((task) => `<tr><td>${escapeHtml(task.title)}</td><td><span class="pill ${task.priority === 'High' ? 'warn' : ''}">${escapeHtml(task.priority)}</span></td><td>${fmtDate(task.due_at)}</td></tr>`).join('')}</tbody>
-        </table></div>` : '<div class="empty">No open tasks yet.</div>'}
+        <h3>Priority tasks</h3><p class="sub">Operational work due next.</p>
+        ${upcomingTasks.length ? `<div class="table-wrap"><table><thead><tr><th>Task</th><th>Priority</th><th>Due</th></tr></thead><tbody>${upcomingTasks.map((task) => `<tr><td>${escapeHtml(task.title)}</td><td><span class="pill ${task.priority === 'High' ? 'warn' : ''}">${escapeHtml(task.priority)}</span></td><td>${fmtDate(task.due_at)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No open tasks.</div>'}
       </section>
+    </div>`
+}
+
+function signalsView() {
+  const sorted = [...state.signals].sort((a, b) => signalUrgency(a) - signalUrgency(b) || new Date(b.first_seen_at) - new Date(a.first_seen_at))
+  const counties = [...new Set(state.signals.map((s) => s.county).filter(Boolean))].sort()
+  const types = [...new Set(state.signals.map((s) => s.signal_type).filter(Boolean))].sort()
+  return `<section class="panel">
+    <div class="section-head">
+      <div><h3>Live public signals</h3><p class="sub">Sheriff sales, foreclosure publications, public notices and statewide data releases. Automated feeds currently check as often as every five minutes.</p></div>
+      <div class="filters signal-filters">
+        <input id="signal-search" type="search" placeholder="Search address, town, sheriff #">
+        <select id="signal-county"><option value="">All counties</option>${counties.map((c) => `<option>${escapeHtml(c)}</option>`).join('')}</select>
+        <select id="signal-type"><option value="">All types</option>${types.map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t.replaceAll('_', ' '))}</option>`).join('')}</select>
+        <select id="signal-review"><option value="">All review states</option><option>New</option><option>Reviewed</option><option>Promoted</option><option>Ignored</option></select>
+      </div>
     </div>
-    <section class="panel">
-      <h3>Phase 2 security boundary</h3>
-      <p class="sub">The browser uses only the public Supabase anon key. Row Level Security in the database restricts each authenticated user to their own records. Service-role credentials must never be placed in this app.</p>
-    </section>`
+    <div id="signal-table" class="table-wrap"><table><thead><tr><th>Property / signal</th><th>Type</th><th>Event</th><th>Status</th><th>Review</th><th>Action</th></tr></thead><tbody>${signalRows(sorted, 500)}</tbody></table></div>
+  </section>`
+}
+
+function feedsView() {
+  const rows = state.feeds.map((feed) => {
+    const health = sourceHealth(feed)
+    return `<tr>
+      <td><strong>${escapeHtml(feed.display_name)}</strong><div class="tiny">${escapeHtml(feed.jurisdiction || '')}</div></td>
+      <td>${escapeHtml(feed.source_type.replaceAll('_', ' '))}</td>
+      <td>${escapeHtml(feed.automation_mode)}${feed.poll_minutes ? ` · ${feed.poll_minutes}m` : ''}</td>
+      <td><span class="pill ${health.cls}">${health.text}</span></td>
+      <td>${fmtDateTime(feed.last_success_at)}</td>
+      <td>${feed.last_error ? `<span class="error-text">${escapeHtml(feed.last_error)}</span>` : '—'}</td>
+      <td><a class="secondary mini" href="${escapeHtml(feed.source_url)}" target="_blank" rel="noreferrer">Open</a></td>
+    </tr>`
+  }).join('')
+  return `<section class="panel"><h3>Public-source health</h3><p class="sub">Official sources are automated only where a stable public endpoint is available. Login/CAPTCHA sources stay operator-assisted.</p>
+    <div class="table-wrap"><table><thead><tr><th>Source</th><th>Type</th><th>Mode</th><th>Health</th><th>Last success</th><th>Error</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+  </section>`
 }
 
 function propertiesView() {
-  const rows = state.properties.map((property) => `
-    <tr>
-      <td>${escapeHtml(property.address_line1)}</td>
-      <td>${escapeHtml(property.municipality || '—')}</td>
-      <td>${escapeHtml(property.county || '—')}</td>
-      <td>${escapeHtml([property.block, property.lot].filter(Boolean).join(' / ') || '—')}</td>
-      <td><span class="pill ${property.verification_status === 'Verified' ? 'good' : 'warn'}">${escapeHtml(property.verification_status)}</span></td>
-    </tr>`).join('')
-
-  return `
-    <div class="grid-2">
-      <section class="panel">
-        <div class="section-head">
-          <div><h3>Property records</h3><p class="sub">Secure records visible only to the signed-in user under current Phase 2 policies.</p></div>
-          <input id="property-search" type="search" placeholder="Search address, town, county" aria-label="Search property records">
-        </div>
-        <div id="property-table">
-          ${state.properties.length ? `<div class="table-wrap"><table>
-            <thead><tr><th>Address</th><th>Municipality</th><th>County</th><th>Block / lot</th><th>Verification</th></tr></thead>
-            <tbody>${rows}</tbody>
-          </table></div>` : '<div class="empty">No property records yet. Add the first one using the form.</div>'}
-        </div>
-      </section>
-      <section class="panel">
-        <h3>Add property</h3>
-        <p class="sub">Property facts only. Do not store homeowner contact details in this phase.</p>
-        <form id="property-form" class="form-grid" style="margin-top:16px">
-          <label class="wide">Street address
-            <input name="address_line1" required autocomplete="off">
-          </label>
-          <label>Municipality
-            <input name="municipality" autocomplete="off">
-          </label>
-          <label>County
-            <select name="county">
-              <option value="">Select</option>
-              <option>Monmouth</option>
-              <option>Ocean</option>
-              <option>Middlesex</option>
-              <option>Burlington</option>
-              <option>Atlantic</option>
-              <option>Essex</option>
-              <option>Other</option>
-            </select>
-          </label>
-          <label>ZIP
-            <input name="zip" inputmode="numeric" autocomplete="off">
-          </label>
-          <label>State
-            <input name="state" value="NJ" maxlength="2">
-          </label>
-          <label>Block
-            <input name="block" autocomplete="off">
-          </label>
-          <label>Lot
-            <input name="lot" autocomplete="off">
-          </label>
-          <label>Qualifier
-            <input name="qualifier" autocomplete="off">
-          </label>
-          <label>Verification
-            <select name="verification_status"><option>Unverified</option><option>Needs review</option><option>Verified</option></select>
-          </label>
-          <div class="wide actions"><button class="primary" type="submit">Save property</button></div>
-        </form>
-        <div id="property-status" class="status"></div>
-      </section>
-    </div>`
+  const rows = state.properties.map((property) => `<tr>
+    <td>${escapeHtml(property.address_line1)}</td><td>${escapeHtml(property.municipality || '—')}</td><td>${escapeHtml(property.county || '—')}</td>
+    <td>${escapeHtml([property.block, property.lot].filter(Boolean).join(' / ') || '—')}</td>
+    <td><span class="pill ${property.verification_status === 'Verified' ? 'good' : 'warn'}">${escapeHtml(property.verification_status)}</span></td>
+  </tr>`).join('')
+  return `<div class="grid-2">
+    <section class="panel"><div class="section-head"><div><h3>Property records</h3><p class="sub">Properties promoted into active research.</p></div><input id="property-search" type="search" placeholder="Search properties"></div>
+      <div id="property-table">${state.properties.length ? `<div class="table-wrap"><table><thead><tr><th>Address</th><th>Municipality</th><th>County</th><th>Block / lot</th><th>Verification</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty">No properties yet.</div>'}</div>
+    </section>
+    <section class="panel"><h3>Add property manually</h3><p class="sub">Property facts only. Do not add private homeowner contact information here.</p>
+      <form id="property-form" class="form-grid" style="margin-top:16px">
+        <label class="wide">Street address<input name="address_line1" required></label>
+        <label>Municipality<input name="municipality"></label>
+        <label>County<select name="county"><option value="">Select</option><option>Monmouth</option><option>Ocean</option><option>Middlesex</option><option>Burlington</option><option>Atlantic</option><option>Essex</option><option>Other</option></select></label>
+        <label>ZIP<input name="zip"></label><label>State<input name="state" value="NJ" maxlength="2"></label>
+        <label>Block<input name="block"></label><label>Lot<input name="lot"></label><label>Qualifier<input name="qualifier"></label>
+        <label>Verification<select name="verification_status"><option>Unverified</option><option>Needs review</option><option>Verified</option></select></label>
+        <div class="wide actions"><button class="primary" type="submit">Save property</button></div>
+      </form><div id="property-status" class="status"></div>
+    </section>
+  </div>`
 }
 
 function tasksView() {
@@ -226,158 +248,210 @@ function tasksView() {
     const property = deal ? state.properties.find((item) => item.id === deal.property_id) : null
     return `<tr><td>${escapeHtml(task.title)}</td><td>${escapeHtml(property ? propertyLabel(property) : 'General')}</td><td><span class="pill ${task.priority === 'High' ? 'warn' : ''}">${escapeHtml(task.priority)}</span></td><td>${escapeHtml(task.status)}</td><td>${fmtDate(task.due_at)}</td></tr>`
   }).join('')
-
-  return `<section class="panel"><h3>Tasks</h3><p class="sub">Operational follow-ups tied to deals or the general workspace.</p>
-    ${state.tasks.length ? `<div class="table-wrap"><table><thead><tr><th>Task</th><th>Property</th><th>Priority</th><th>Status</th><th>Due</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty">No tasks yet.</div>'}
-  </section>`
+  return `<section class="panel"><h3>Tasks</h3><p class="sub">Follow-ups tied to deals and due diligence.</p>${state.tasks.length ? `<div class="table-wrap"><table><thead><tr><th>Task</th><th>Property</th><th>Priority</th><th>Status</th><th>Due</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty">No tasks.</div>'}</section>`
 }
 
 function sourcesView() {
   const rows = state.sources.map((source) => {
     const property = state.properties.find((item) => item.id === source.property_id)
-    return `<tr><td>${escapeHtml(property ? propertyLabel(property) : '—')}</td><td>${escapeHtml(source.source_type)}</td><td>${escapeHtml(source.source_org || '—')}</td><td>${escapeHtml(source.verification_status)}</td><td>${fmtDate(source.retrieved_at)}</td></tr>`
+    return `<tr><td>${escapeHtml(property ? propertyLabel(property) : '—')}</td><td>${escapeHtml(source.source_type)}</td><td>${escapeHtml(source.source_org || '—')}</td><td>${escapeHtml(source.verification_status)}</td><td>${fmtDate(source.retrieved_at)}</td>${source.source_url ? `<td><a class="secondary mini" target="_blank" rel="noreferrer" href="${escapeHtml(source.source_url)}">Open</a></td>` : '<td>—</td>'}</tr>`
   }).join('')
-
-  return `<section class="panel"><h3>Source registry</h3><p class="sub">Every material property fact should retain provenance and a verification state.</p>
-    ${state.sources.length ? `<div class="table-wrap"><table><thead><tr><th>Property</th><th>Source type</th><th>Organization</th><th>Status</th><th>Retrieved</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty">No source records yet.</div>'}
-  </section>`
+  return `<section class="panel"><h3>Property source registry</h3><p class="sub">Provenance for facts attached to promoted properties.</p>${state.sources.length ? `<div class="table-wrap"><table><thead><tr><th>Property</th><th>Source type</th><th>Organization</th><th>Status</th><th>Retrieved</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty">No property source records.</div>'}</section>`
 }
 
 function currentView() {
+  if (state.activeView === 'signals') return signalsView()
+  if (state.activeView === 'feeds') return feedsView()
   if (state.activeView === 'properties') return propertiesView()
   if (state.activeView === 'tasks') return tasksView()
   if (state.activeView === 'sources') return sourcesView()
   return commandView()
 }
 
+function viewTitle() {
+  return ({ command: 'Command center', signals: 'Public signals', feeds: 'Source health', properties: 'Properties', tasks: 'Tasks', sources: 'Source registry' })[state.activeView]
+}
+
 function renderApp() {
   root.innerHTML = `
     <div class="shell">
       <aside class="sidebar">
-        <div class="brand">
-          <div class="eyebrow">PRIVATE ACQUISITION WORKSPACE</div>
-          <h1>JJ Holdings OS</h1>
-          <p>Research → Underwrite → Acquire → Renovate → Resell</p>
-        </div>
+        <div class="brand"><div class="eyebrow">PRIVATE ACQUISITION WORKSPACE</div><h1>JJ Holdings OS</h1><p>Research → Underwrite → Acquire → Renovate → Resell</p></div>
         <nav class="nav">
           <button data-view="command" class="${state.activeView === 'command' ? 'active' : ''}">Command center</button>
+          <button data-view="signals" class="${state.activeView === 'signals' ? 'active' : ''}">Public signals <span class="nav-count">${state.signals.filter((s) => s.review_status === 'New').length}</span></button>
+          <button data-view="feeds" class="${state.activeView === 'feeds' ? 'active' : ''}">Source health</button>
           <button data-view="properties" class="${state.activeView === 'properties' ? 'active' : ''}">Properties</button>
           <button data-view="tasks" class="${state.activeView === 'tasks' ? 'active' : ''}">Tasks</button>
           <button data-view="sources" class="${state.activeView === 'sources' ? 'active' : ''}">Source registry</button>
         </nav>
-        <div class="sidebar-note">Phase 2 secure foundation. Property facts are supported; private homeowner/contact storage remains intentionally out of scope.</div>
+        <div class="sidebar-note"><strong>Live data:</strong> stable official public feeds are checked automatically. Sources requiring authentication, CAPTCHA, or operator judgment are never bypassed.</div>
       </aside>
       <main class="main">
-        <header class="topbar">
-          <div>
-            <h2>${state.activeView === 'command' ? 'Command center' : state.activeView[0].toUpperCase() + state.activeView.slice(1)}</h2>
-            <p>Authenticated workspace · database-backed records</p>
-          </div>
-          <div class="actions">
-            <span class="badge">${escapeHtml(state.session?.user?.email || 'Authenticated')}</span>
-            <button id="refresh" class="secondary">Refresh</button>
-            <button id="signout" class="secondary danger">Sign out</button>
-          </div>
-        </header>
-        <div class="notice">Store only property and deal-operating facts in this phase. Homeowner names, phone numbers, email addresses, legal documents, and other sensitive records stay out until the next privacy/security review.</div>
+        <header class="topbar"><div><h2>${viewTitle()}</h2><p>Authenticated workspace · live Supabase data</p></div><div class="actions"><span class="badge">${escapeHtml(state.session?.user?.email || 'Authenticated')}</span><button id="refresh" class="secondary">Refresh</button><button id="signout" class="secondary danger">Sign out</button></div></header>
+        <div class="notice">Public records are leads, not conclusions. Sale dates can move, records can be incomplete, and title/condition must be independently verified before an offer or acquisition decision.</div>
         <div id="view">${currentView()}</div>
       </main>
     </div>`
 
-  document.querySelectorAll('[data-view]').forEach((button) => {
-    button.addEventListener('click', () => {
-      state.activeView = button.dataset.view
-      renderApp()
-    })
-  })
-
+  document.querySelectorAll('[data-view]').forEach((button) => button.addEventListener('click', () => { state.activeView = button.dataset.view; renderApp() }))
+  document.querySelectorAll('[data-view-jump]').forEach((button) => button.addEventListener('click', () => { state.activeView = button.dataset.viewJump; renderApp() }))
   document.querySelector('#refresh').addEventListener('click', loadData)
   document.querySelector('#signout').addEventListener('click', () => supabase.auth.signOut())
 
   const propertyForm = document.querySelector('#property-form')
   if (propertyForm) propertyForm.addEventListener('submit', saveProperty)
+  const propertySearch = document.querySelector('#property-search')
+  if (propertySearch) propertySearch.addEventListener('input', filterProperties)
 
-  const search = document.querySelector('#property-search')
-  if (search) search.addEventListener('input', filterProperties)
+  for (const id of ['signal-search', 'signal-county', 'signal-type', 'signal-review']) {
+    const el = document.querySelector(`#${id}`)
+    if (el) el.addEventListener(id === 'signal-search' ? 'input' : 'change', filterSignals)
+  }
+
+  document.querySelectorAll('[data-review-signal]').forEach((button) => button.addEventListener('click', () => updateSignalStatus(button.dataset.reviewSignal, 'Reviewed')))
+  document.querySelectorAll('[data-promote-signal]').forEach((button) => button.addEventListener('click', () => promoteSignal(button.dataset.promoteSignal)))
 }
 
 function filterProperties(event) {
   const query = event.target.value.trim().toLowerCase()
-  const rows = document.querySelectorAll('#property-table tbody tr')
-  rows.forEach((row) => {
-    row.hidden = query && !row.textContent.toLowerCase().includes(query)
+  document.querySelectorAll('#property-table tbody tr').forEach((row) => { row.hidden = query && !row.textContent.toLowerCase().includes(query) })
+}
+
+function filterSignals() {
+  const query = (document.querySelector('#signal-search')?.value || '').trim().toLowerCase()
+  const county = document.querySelector('#signal-county')?.value || ''
+  const type = document.querySelector('#signal-type')?.value || ''
+  const review = document.querySelector('#signal-review')?.value || ''
+  document.querySelectorAll('[data-signal-row]').forEach((row) => {
+    const signal = state.signals.find((item) => item.id === row.dataset.signalRow)
+    if (!signal) return
+    const haystack = `${signalLabel(signal)} ${signal.sheriff_number || ''} ${signal.signal_type}`.toLowerCase()
+    row.hidden = Boolean((query && !haystack.includes(query)) || (county && signal.county !== county) || (type && signal.signal_type !== type) || (review && signal.review_status !== review))
   })
 }
 
 async function saveProperty(event) {
   event.preventDefault()
   const status = document.querySelector('#property-status')
-  status.className = 'status'
   status.textContent = 'Saving…'
-
-  const formData = new FormData(event.currentTarget)
-  const payload = Object.fromEntries(formData.entries())
+  const payload = Object.fromEntries(new FormData(event.currentTarget).entries())
   for (const key of Object.keys(payload)) {
     if (typeof payload[key] === 'string') payload[key] = payload[key].trim()
     if (payload[key] === '') payload[key] = null
   }
-
   const { error } = await supabase.from('properties').insert(payload)
-  if (error) {
-    status.className = 'status error'
-    status.textContent = error.message
-    return
+  if (error) { status.className = 'status error'; status.textContent = error.message; return }
+  status.className = 'status success'; status.textContent = 'Property saved.'
+  event.currentTarget.reset(); event.currentTarget.elements.state.value = 'NJ'; event.currentTarget.elements.verification_status.value = 'Unverified'
+  await loadData()
+}
+
+async function updateSignalStatus(id, review_status) {
+  const { error } = await supabase.from('public_signals').update({ review_status }).eq('id', id)
+  if (error) { window.alert(error.message); return }
+  await loadData()
+}
+
+async function promoteSignal(id) {
+  const signal = state.signals.find((item) => item.id === id)
+  if (!signal?.address_line1) return
+
+  let property = signal.property_id ? state.properties.find((item) => item.id === signal.property_id) : null
+  if (!property) {
+    property = state.properties.find((item) => item.address_line1?.toLowerCase() === signal.address_line1.toLowerCase() && (item.municipality || '').toLowerCase() === (signal.municipality || '').toLowerCase())
   }
 
-  status.className = 'status success'
-  status.textContent = 'Property saved.'
-  event.currentTarget.reset()
-  event.currentTarget.elements.state.value = 'NJ'
-  event.currentTarget.elements.verification_status.value = 'Unverified'
+  if (!property) {
+    const { data, error } = await supabase.from('properties').insert({
+      address_line1: signal.address_line1,
+      municipality: signal.municipality,
+      county: signal.county,
+      state: signal.state || 'NJ',
+      zip: signal.zip,
+      block: signal.block,
+      lot: signal.lot,
+      verification_status: 'Needs review',
+    }).select('id,address_line1,municipality,county,state,zip,block,lot,qualifier,verification_status,created_at').single()
+    if (error) { window.alert(error.message); return }
+    property = data
+  }
+
+  let deal = state.deals.find((item) => item.property_id === property.id && !['Sold / closed', 'Hold / passed'].includes(item.stage))
+  if (!deal) {
+    const { data, error } = await supabase.from('deals').insert({
+      property_id: property.id,
+      lead_source: `Public signal: ${signal.signal_type}`,
+      stage: 'Research',
+      status: 'Active',
+      next_action: 'Verify parcel identity, official source record, title/liens, sale status and property economics before outreach or offer.',
+      deadline: signal.event_date,
+      risk_note: 'Public-record lead only; verify current status and all acquisition facts independently.',
+    }).select('id').single()
+    if (error) { window.alert(error.message); return }
+    deal = data
+  }
+
+  await supabase.from('source_records').insert({
+    property_id: property.id,
+    source_type: signal.signal_type,
+    source_org: state.feeds.find((feed) => feed.id === signal.source_feed_id)?.display_name || 'Public record',
+    source_url: signal.source_url,
+    reference_number: signal.sheriff_number || signal.case_number || signal.external_id,
+    retrieved_at: signal.last_seen_at || new Date().toISOString(),
+    match_confidence: 'Medium',
+    verification_status: 'Needs review',
+    notes: 'Promoted from automated public signal. Reverify the official source before relying on this record.',
+  })
+
+  await supabase.from('tasks').insert({
+    deal_id: deal.id,
+    title: `Verify ${signal.address_line1} public-record lead`,
+    priority: 'High',
+    status: 'Open',
+    due_at: signal.event_date ? new Date(Math.max(Date.now(), new Date(signal.event_date).getTime() - 86400000)).toISOString() : null,
+    notes: 'Check parcel identity, sheriff/court status, title/liens, taxes, occupancy/condition constraints, comps and acquisition economics.',
+  })
+
+  const { error } = await supabase.from('public_signals').update({ property_id: property.id, review_status: 'Promoted', material_change: false }).eq('id', signal.id)
+  if (error) { window.alert(error.message); return }
   await loadData()
 }
 
 async function loadData() {
   if (!state.session) return
-  state.loading = true
-
-  const [propertiesResult, dealsResult, tasksResult, sourcesResult] = await Promise.all([
+  const [propertiesResult, dealsResult, tasksResult, sourcesResult, signalsResult, feedsResult] = await Promise.all([
     supabase.from('properties').select('id,address_line1,municipality,county,state,zip,block,lot,qualifier,verification_status,created_at').order('created_at', { ascending: false }),
-    supabase.from('deals').select('id,property_id,stage,status,next_action,deadline,created_at').order('created_at', { ascending: false }),
+    supabase.from('deals').select('id,property_id,lead_source,stage,status,next_action,deadline,created_at').order('created_at', { ascending: false }),
     supabase.from('tasks').select('id,deal_id,title,priority,status,due_at,created_at').order('created_at', { ascending: false }),
-    supabase.from('source_records').select('id,property_id,source_type,source_org,verification_status,retrieved_at').order('retrieved_at', { ascending: false }).limit(50),
+    supabase.from('source_records').select('id,property_id,source_type,source_org,source_url,verification_status,retrieved_at').order('retrieved_at', { ascending: false }).limit(100),
+    supabase.from('public_signals').select('id,source_feed_id,external_id,signal_type,property_id,address_line1,municipality,county,state,zip,block,lot,case_number,sheriff_number,event_status,event_date,source_url,first_seen_at,last_seen_at,facts,review_status,material_change').order('first_seen_at', { ascending: false }).limit(1000),
+    supabase.from('source_feeds').select('id,slug,display_name,jurisdiction,source_type,source_url,automation_mode,poll_minutes,last_checked_at,last_success_at,last_error,metadata').order('display_name'),
   ])
-
-  const error = propertiesResult.error || dealsResult.error || tasksResult.error || sourcesResult.error
+  const error = propertiesResult.error || dealsResult.error || tasksResult.error || sourcesResult.error || signalsResult.error || feedsResult.error
   if (error) {
-    root.innerHTML = `<div class="auth-shell"><section class="auth-card"><div class="eyebrow">DATABASE ERROR</div><h1>JJ Holdings OS could not load records</h1><p>${escapeHtml(error.message)}</p><p>Confirm the Phase 2 schema was applied and Row Level Security policies exist.</p><button id="signout-error" class="secondary danger">Sign out</button></section></div>`
+    root.innerHTML = `<div class="auth-shell"><section class="auth-card"><div class="eyebrow">DATABASE ERROR</div><h1>JJ Holdings OS could not load records</h1><p>${escapeHtml(error.message)}</p><button id="signout-error" class="secondary danger">Sign out</button></section></div>`
     document.querySelector('#signout-error').addEventListener('click', () => supabase.auth.signOut())
     return
   }
-
   state.properties = propertiesResult.data || []
   state.deals = dealsResult.data || []
   state.tasks = tasksResult.data || []
   state.sources = sourcesResult.data || []
-  state.loading = false
+  state.signals = signalsResult.data || []
+  state.feeds = feedsResult.data || []
   renderApp()
 }
 
 async function start() {
-  if (!isConfigured) {
-    renderConfigScreen()
-    return
-  }
-
+  if (!isConfigured) { renderConfigScreen(); return }
   const { data } = await supabase.auth.getSession()
   state.session = data.session
-
   supabase.auth.onAuthStateChange(async (_event, session) => {
     state.session = session
     if (session) await loadData()
     else renderLogin()
   })
-
   if (state.session) await loadData()
   else renderLogin()
 }
