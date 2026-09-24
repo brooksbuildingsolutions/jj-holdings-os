@@ -11,7 +11,10 @@ const state = {
   sources: [],
   signals: [],
   feeds: [],
+  intelligence: [],
   activeView: 'command',
+  selectedPropertyId: null,
+  isRefreshing: false,
 }
 
 const escapeHtml = (value = '') => String(value)
@@ -39,6 +42,25 @@ const daysUntil = (value) => {
   if (!value) return null
   const ms = new Date(value).getTime() - Date.now()
   return Math.ceil(ms / 86400000)
+}
+
+const getPropertyIntelligence = (propertyId) => state.intelligence.find((entry) => entry.property_id === propertyId) || null
+
+const nestedValue = (object, path, fallback = '—') => {
+  if (!object || typeof object !== 'object') return fallback
+  let current = object
+  for (const segment of path.split('.')) {
+    if (current === null || current === undefined || !(segment in current)) return fallback
+    current = current[segment]
+  }
+  return current === null || current === undefined || current === '' ? fallback : current
+}
+
+const toDisplayNumber = (value) => {
+  if (value === null || value === undefined || value === '') return '—'
+  const num = Number(value)
+  if (Number.isNaN(num)) return String(value)
+  return Number.isInteger(num) ? String(num) : num.toFixed(1)
 }
 
 function renderConfigScreen() {
@@ -141,7 +163,7 @@ function signalRows(signals, limit = 12) {
       <td class="row-actions">
         <a class="secondary mini" href="${escapeHtml(signal.source_url)}" target="_blank" rel="noreferrer">Source</a>
         ${signal.review_status === 'New' ? `<button class="secondary mini" data-review-signal="${signal.id}">Reviewed</button>` : ''}
-        ${signal.address_line1 && signal.review_status !== 'Promoted' ? `<button class="primary mini" data-promote-signal="${signal.id}">Promote</button>` : ''}
+        ${signal.address_line1 && signal.review_status !== 'Promoted' ? `<button class="primary mini" data-promote-signal="${signal.id}">Promote + analyze</button>` : ''}
       </td>
     </tr>`
   }).join('')
@@ -218,28 +240,160 @@ function feedsView() {
   </section>`
 }
 
+function getPropertyRows() {
+  const sortedProperties = [...state.properties].sort((a, b) => {
+    const aScore = Number(getPropertyIntelligence(a.id)?.opportunity_score || 0)
+    const bScore = Number(getPropertyIntelligence(b.id)?.opportunity_score || 0)
+    return bScore - aScore
+  })
+
+  return sortedProperties.map((property) => {
+    const intelligence = getPropertyIntelligence(property.id)
+    const score = Number(intelligence?.opportunity_score || 0)
+    return `<tr>
+      <td>${escapeHtml(property.address_line1 || '—')}</td>
+      <td>${Number.isFinite(score) ? `${score}` : '—'}</td>
+      <td><span class="pill ${intelligence ? 'good' : 'warn'}">${escapeHtml(intelligence?.intelligence_status || (intelligence ? 'Analyzed' : 'Not analyzed'))}</span></td>
+      <td>${escapeHtml(intelligence?.next_action || 'Review property facts and source records')}</td>
+      <td><button class="secondary mini" data-open-property="${property.id}">Open</button></td>
+    </tr>`
+  }).join('')
+}
+
+function propertyFactsTable(property, intelligence) {
+  const facts = intelligence?.parcel_facts || {}
+  const rows = [
+    ['Assessment / net value', nestedValue(facts, 'assessment', nestedValue(facts, 'net_value', '—'))],
+    ['Land value', nestedValue(facts, 'land_value', '—')],
+    ['Improvement value', nestedValue(facts, 'improvement_value', '—')],
+    ['Last-year tax', nestedValue(facts, 'last_year_tax', '—')],
+    ['Public sale price', nestedValue(facts, 'public_sale_price', '—')],
+    ['Year built', nestedValue(facts, 'year_built', '—')],
+    ['Acreage', nestedValue(facts, 'acreage', '—')],
+    ['Building description', nestedValue(facts, 'building_description', '—')],
+    ['PAMS PIN', nestedValue(facts, 'pams_pin', '—')],
+    ['Block / lot', [nestedValue(facts, 'block', property.block), nestedValue(facts, 'lot', property.lot)].filter((part) => part && part !== '—').join(' / ') || '—'],
+  ]
+  return `<table><tbody>${rows.map(([label, value]) => `<tr><th>${escapeHtml(label)}</th><td>${escapeHtml(String(value))}</td></tr>`).join('')}</tbody></table>`
+}
+
+function dealNextAction(propertyId) {
+  const deal = state.deals.find((item) => item.property_id === propertyId)
+  return deal?.next_action || null
+}
+
+function propertyDetailView(property) {
+  const intelligence = getPropertyIntelligence(property.id)
+  const risk = intelligence?.risk_screen || {}
+  const market = intelligence?.market_facts || {}
+  const nearbySales = Array.isArray(market.nearby_public_sales) ? market.nearby_public_sales.slice(0, 8) : []
+  const sourceRows = state.sources.filter((source) => source.property_id === property.id)
+  const riskFlags = Array.isArray(risk.risk_flags) ? risk.risk_flags : typeof risk.risk_flags === 'string' ? [risk.risk_flags] : []
+
+  const opportunityScore = Number(intelligence?.opportunity_score ?? 0)
+  const timingScore = Number(intelligence?.timing_score ?? 0)
+  const dataConfidence = Number(intelligence?.data_confidence ?? 0)
+  const economicsScore = Number(intelligence?.economics_data_score ?? intelligence?.economics_score ?? 0)
+
+  return `
+    <section class="panel property-detail">
+      <div class="section-head">
+        <div>
+          <h3>${escapeHtml(property.address_line1 || 'Property')}</h3>
+          <p class="sub">${escapeHtml([property.municipality, property.county].filter(Boolean).join(', ') || 'Location unavailable')} · Block / lot ${escapeHtml([property.block, property.lot].filter(Boolean).join(' / ') || '—')} · ${escapeHtml(property.verification_status || 'Unverified')}</p>
+        </div>
+        <button class="primary" id="refresh-intelligence" data-property-id="${property.id}">${state.isRefreshing ? 'Analyzing…' : 'Refresh intelligence'}</button>
+      </div>
+      <div id="intelligence-status" class="status">${state.isRefreshing ? 'Analyzing…' : (intelligence ? 'Live intelligence loaded.' : 'No intelligence record yet.')}</div>
+
+      <div class="metrics detail-metrics">
+        <div class="card"><small>Opportunity score</small><strong class="metric">${Number.isFinite(opportunityScore) ? opportunityScore : '—'}</strong><span class="metric-note">Operational-priority score · not a valuation</span></div>
+        <div class="card"><small>Timing score</small><strong class="metric">${Number.isFinite(timingScore) ? timingScore : '—'}</strong><span class="metric-note">Public timing readiness</span></div>
+        <div class="card"><small>Data confidence</small><strong class="metric">${Number.isFinite(dataConfidence) ? dataConfidence : '—'}</strong><span class="metric-note">Public-source confidence</span></div>
+        <div class="card"><small>Economics-data score</small><strong class="metric">${Number.isFinite(economicsScore) ? economicsScore : '—'}</strong><span class="metric-note">Assessment and sale context</span></div>
+      </div>
+
+      <div class="grid-2" style="margin-top: 18px;">
+        <section class="panel">
+          <h3>WHY NOW</h3>
+          <p>${escapeHtml(intelligence?.why_now || intelligence?.summary || 'No why-now summary yet. Refresh intelligence when the property record is ready.')}</p>
+        </section>
+        <section class="panel">
+          <h3>NEXT ACTION</h3>
+          <p>${escapeHtml(intelligence?.next_action || dealNextAction(property.id) || 'Open the property and verify facts before an offer.')}</p>
+        </section>
+      </div>
+
+      <div class="grid-2" style="margin-top: 18px;">
+        <section class="panel">
+          <h3>Property facts</h3>
+          ${propertyFactsTable(property, intelligence)}
+        </section>
+        <section class="panel">
+          <h3>Risk screen</h3>
+          <p class="sub">NJDEP nearby known contaminated sites require due-diligence review and are not final conclusions.</p>
+          <div class="table-wrap">
+            <table>
+              <tbody>
+                <tr><th>Nearby known contaminated sites</th><td>${escapeHtml(risk.nearby_known_contaminated_sites || 'None identified in the current check')}</td></tr>
+                <tr><th>Screening radius</th><td>${escapeHtml((risk.screening_radius_miles || risk.screening_radius) ? `${risk.screening_radius_miles || risk.screening_radius} mi` : '0.25 mi')}</td></tr>
+                <tr><th>Risk flags</th><td>${escapeHtml(riskFlags.length ? riskFlags.join(', ') : 'No current risk flags')}</td></tr>
+                <tr><th>Flood status</th><td>${escapeHtml(risk.flood_status || risk.flood || 'Not flagged in current screen')}</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <section class="panel" style="margin-top: 18px;">
+        <h3>Nearby public-sale context</h3>
+        <p class="sub">Public-record leads for comp research only, not an appraisal.</p>
+        ${nearbySales.length ? `<div class="table-wrap"><table><thead><tr><th>Address</th><th>Municipality</th><th>Public sale price</th><th>Assessment</th><th>Year built</th></tr></thead><tbody>${nearbySales.map((sale) => `<tr><td>${escapeHtml(sale.address || '—')}</td><td>${escapeHtml(sale.municipality || '—')}</td><td>${escapeHtml(toDisplayNumber(sale.public_sale_price))}</td><td>${escapeHtml(toDisplayNumber(sale.assessment))}</td><td>${escapeHtml(toDisplayNumber(sale.year_built))}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No nearby public-sale context available yet.</div>'}
+      </section>
+
+      <section class="panel" style="margin-top: 18px;">
+        <h3>Evidence</h3>
+        ${sourceRows.length ? `<div class="table-wrap"><table><thead><tr><th>Source type</th><th>Organization</th><th>Retrieved</th><th></th></tr></thead><tbody>${sourceRows.map((source) => `<tr><td>${escapeHtml(source.source_type || '—')}</td><td>${escapeHtml(source.source_org || '—')}</td><td>${fmtDateTime(source.retrieved_at)}</td><td>${source.source_url ? `<a class="secondary mini" target="_blank" rel="noreferrer" href="${escapeHtml(source.source_url)}">Open source</a>` : '—'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No source records attached yet.</div>'}
+      </section>
+    </section>`
+}
+
 function propertiesView() {
-  const rows = state.properties.map((property) => `<tr>
-    <td>${escapeHtml(property.address_line1)}</td><td>${escapeHtml(property.municipality || '—')}</td><td>${escapeHtml(property.county || '—')}</td>
-    <td>${escapeHtml([property.block, property.lot].filter(Boolean).join(' / ') || '—')}</td>
-    <td><span class="pill ${property.verification_status === 'Verified' ? 'good' : 'warn'}">${escapeHtml(property.verification_status)}</span></td>
-  </tr>`).join('')
-  return `<div class="grid-2">
-    <section class="panel"><div class="section-head"><div><h3>Property records</h3><p class="sub">Properties promoted into active research.</p></div><input id="property-search" type="search" placeholder="Search properties"></div>
-      <div id="property-table">${state.properties.length ? `<div class="table-wrap"><table><thead><tr><th>Address</th><th>Municipality</th><th>County</th><th>Block / lot</th><th>Verification</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty">No properties yet.</div>'}</div>
-    </section>
-    <section class="panel"><h3>Add property manually</h3><p class="sub">Property facts only. Do not add private homeowner contact information here.</p>
-      <form id="property-form" class="form-grid" style="margin-top:16px">
-        <label class="wide">Street address<input name="address_line1" required></label>
-        <label>Municipality<input name="municipality"></label>
-        <label>County<select name="county"><option value="">Select</option><option>Monmouth</option><option>Ocean</option><option>Middlesex</option><option>Burlington</option><option>Atlantic</option><option>Essex</option><option>Other</option></select></label>
-        <label>ZIP<input name="zip"></label><label>State<input name="state" value="NJ" maxlength="2"></label>
-        <label>Block<input name="block"></label><label>Lot<input name="lot"></label><label>Qualifier<input name="qualifier"></label>
-        <label>Verification<select name="verification_status"><option>Unverified</option><option>Needs review</option><option>Verified</option></select></label>
-        <div class="wide actions"><button class="primary" type="submit">Save property</button></div>
-      </form><div id="property-status" class="status"></div>
-    </section>
-  </div>`
+  const selected = state.selectedPropertyId ? state.properties.find((property) => property.id === state.selectedPropertyId) : null
+  return `
+    <div class="panel">
+      <div class="section-head">
+        <div><h3>Property intelligence workspace</h3><p class="sub">Promoted signals are scored and enriched automatically. Keep the operator flow simple and review-first.</p></div>
+        <input id="property-search" type="search" placeholder="Search properties">
+      </div>
+      ${selected ? propertyDetailView(selected) : ''}
+      <div class="table-wrap" style="margin-top: 18px;">
+        <table>
+          <thead>
+            <tr><th>Address</th><th>Opportunity score</th><th>Intelligence status</th><th>Next action</th><th>Open</th></tr>
+          </thead>
+          <tbody id="property-table">${getPropertyRows()}</tbody>
+        </table>
+      </div>
+    </div>
+    <details style="margin-top: 18px;">
+      <summary>Add property manually</summary>
+      <section class="panel" style="margin-top: 12px;">
+        <h3>Manual property entry</h3>
+        <p class="sub">Keep the normal workflow steady. Manual entry is for exceptional cases only and still triggers intelligence enrichment.</p>
+        <form id="property-form" class="form-grid" style="margin-top:16px">
+          <label class="wide">Street address<input name="address_line1" required></label>
+          <label>Municipality<input name="municipality"></label>
+          <label>County<select name="county"><option value="">Select</option><option>Monmouth</option><option>Ocean</option><option>Middlesex</option><option>Burlington</option><option>Atlantic</option><option>Essex</option><option>Other</option></select></label>
+          <label>ZIP<input name="zip"></label><label>State<input name="state" value="NJ" maxlength="2"></label>
+          <label>Block<input name="block"></label><label>Lot<input name="lot"></label><label>Qualifier<input name="qualifier"></label>
+          <label>Verification<select name="verification_status"><option>Unverified</option><option>Needs review</option><option>Verified</option></select></label>
+          <div class="wide actions"><button class="primary" type="submit">Save property</button></div>
+        </form>
+        <div id="property-status" class="status"></div>
+      </section>
+    </details>
+  `
 }
 
 function tasksView() {
@@ -269,7 +423,7 @@ function currentView() {
 }
 
 function viewTitle() {
-  return ({ command: 'Command center', signals: 'Public signals', feeds: 'Source health', properties: 'Properties', tasks: 'Tasks', sources: 'Source registry' })[state.activeView]
+  return ({ command: 'Command center', signals: 'Public signals', feeds: 'Source health', properties: 'Property intelligence', tasks: 'Tasks', sources: 'Source registry' })[state.activeView]
 }
 
 function renderApp() {
@@ -281,7 +435,7 @@ function renderApp() {
           <button data-view="command" class="${state.activeView === 'command' ? 'active' : ''}">Command center</button>
           <button data-view="signals" class="${state.activeView === 'signals' ? 'active' : ''}">Public signals <span class="nav-count">${state.signals.filter((s) => s.review_status === 'New').length}</span></button>
           <button data-view="feeds" class="${state.activeView === 'feeds' ? 'active' : ''}">Source health</button>
-          <button data-view="properties" class="${state.activeView === 'properties' ? 'active' : ''}">Properties</button>
+          <button data-view="properties" class="${state.activeView === 'properties' ? 'active' : ''}">Property intelligence</button>
           <button data-view="tasks" class="${state.activeView === 'tasks' ? 'active' : ''}">Tasks</button>
           <button data-view="sources" class="${state.activeView === 'sources' ? 'active' : ''}">Source registry</button>
         </nav>
@@ -311,6 +465,16 @@ function renderApp() {
 
   document.querySelectorAll('[data-review-signal]').forEach((button) => button.addEventListener('click', () => updateSignalStatus(button.dataset.reviewSignal, 'Reviewed')))
   document.querySelectorAll('[data-promote-signal]').forEach((button) => button.addEventListener('click', () => promoteSignal(button.dataset.promoteSignal)))
+  document.querySelectorAll('[data-open-property]').forEach((button) => button.addEventListener('click', () => {
+    state.selectedPropertyId = button.dataset.openProperty
+    renderApp()
+  }))
+  const refreshButton = document.querySelector('#refresh-intelligence')
+  if (refreshButton) refreshButton.addEventListener('click', async () => {
+    const propertyId = refreshButton.dataset.propertyId
+    if (!propertyId) return
+    await refreshIntelligence(propertyId)
+  })
 }
 
 function filterProperties(event) {
@@ -340,10 +504,48 @@ async function saveProperty(event) {
     if (typeof payload[key] === 'string') payload[key] = payload[key].trim()
     if (payload[key] === '') payload[key] = null
   }
-  const { error } = await supabase.from('properties').insert(payload)
+  const { data, error } = await supabase.from('properties').insert(payload).select('id').single()
   if (error) { status.className = 'status error'; status.textContent = error.message; return }
   status.className = 'status success'; status.textContent = 'Property saved.'
   event.currentTarget.reset(); event.currentTarget.elements.state.value = 'NJ'; event.currentTarget.elements.verification_status.value = 'Unverified'
+
+  if (data?.id) {
+    state.selectedPropertyId = data.id
+    try {
+      const result = await supabase.functions.invoke('enrich-property', { body: { property_id: data.id } })
+      if (result.error) {
+        status.textContent = result.error.message || 'Property saved. Intelligence refresh reported a problem.'
+      }
+    } catch (refreshError) {
+      status.textContent = refreshError?.message || 'Property saved. Intelligence refresh reported a problem.'
+    }
+  }
+
+  await loadData()
+}
+
+async function refreshIntelligence(propertyId) {
+  state.isRefreshing = true
+  renderApp()
+  const status = document.querySelector('#intelligence-status')
+  if (status) status.textContent = 'Analyzing…'
+
+  try {
+    const { error } = await supabase.functions.invoke('enrich-property', { body: { property_id: propertyId } })
+    if (error) {
+      if (status) status.textContent = error.message || 'Intelligence could not refresh.'
+      state.isRefreshing = false
+      renderApp()
+      return
+    }
+  } catch (err) {
+    if (status) status.textContent = err?.message || 'Intelligence refresh failed.'
+    state.isRefreshing = false
+    renderApp()
+    return
+  }
+
+  state.isRefreshing = false
   await loadData()
 }
 
@@ -355,80 +557,47 @@ async function updateSignalStatus(id, review_status) {
 
 async function promoteSignal(id) {
   const signal = state.signals.find((item) => item.id === id)
-  if (!signal?.address_line1) return
+  if (!signal) return
 
-  let property = signal.property_id ? state.properties.find((item) => item.id === signal.property_id) : null
-  if (!property) {
-    property = state.properties.find((item) => item.address_line1?.toLowerCase() === signal.address_line1.toLowerCase() && (item.municipality || '').toLowerCase() === (signal.municipality || '').toLowerCase())
+  try {
+    const { data, error } = await supabase.rpc('promote_public_signal', { p_signal_id: id })
+    if (error) {
+      window.alert(error.message || 'Promotion failed.')
+      return
+    }
+
+    const propertyId = Array.isArray(data) ? (data[0]?.property_id || null) : (data?.property_id || data)
+    if (!propertyId) {
+      window.alert('The promotion RPC returned no property ID.')
+      return
+    }
+
+    const { error: enrichError } = await supabase.functions.invoke('enrich-property', { body: { property_id: propertyId } })
+    if (enrichError) {
+      window.alert(enrichError.message || 'The intelligence enrichment step reported a problem.')
+    }
+
+    state.selectedPropertyId = propertyId
+    state.activeView = 'properties'
+    await loadData()
+    renderApp()
+  } catch (err) {
+    window.alert(err?.message || 'Promotion and analysis could not complete.')
   }
-
-  if (!property) {
-    const { data, error } = await supabase.from('properties').insert({
-      address_line1: signal.address_line1,
-      municipality: signal.municipality,
-      county: signal.county,
-      state: signal.state || 'NJ',
-      zip: signal.zip,
-      block: signal.block,
-      lot: signal.lot,
-      verification_status: 'Needs review',
-    }).select('id,address_line1,municipality,county,state,zip,block,lot,qualifier,verification_status,created_at').single()
-    if (error) { window.alert(error.message); return }
-    property = data
-  }
-
-  let deal = state.deals.find((item) => item.property_id === property.id && !['Sold / closed', 'Hold / passed'].includes(item.stage))
-  if (!deal) {
-    const { data, error } = await supabase.from('deals').insert({
-      property_id: property.id,
-      lead_source: `Public signal: ${signal.signal_type}`,
-      stage: 'Research',
-      status: 'Active',
-      next_action: 'Verify parcel identity, official source record, title/liens, sale status and property economics before outreach or offer.',
-      deadline: signal.event_date,
-      risk_note: 'Public-record lead only; verify current status and all acquisition facts independently.',
-    }).select('id').single()
-    if (error) { window.alert(error.message); return }
-    deal = data
-  }
-
-  await supabase.from('source_records').insert({
-    property_id: property.id,
-    source_type: signal.signal_type,
-    source_org: state.feeds.find((feed) => feed.id === signal.source_feed_id)?.display_name || 'Public record',
-    source_url: signal.source_url,
-    reference_number: signal.sheriff_number || signal.case_number || signal.external_id,
-    retrieved_at: signal.last_seen_at || new Date().toISOString(),
-    match_confidence: 'Medium',
-    verification_status: 'Needs review',
-    notes: 'Promoted from automated public signal. Reverify the official source before relying on this record.',
-  })
-
-  await supabase.from('tasks').insert({
-    deal_id: deal.id,
-    title: `Verify ${signal.address_line1} public-record lead`,
-    priority: 'High',
-    status: 'Open',
-    due_at: signal.event_date ? new Date(Math.max(Date.now(), new Date(signal.event_date).getTime() - 86400000)).toISOString() : null,
-    notes: 'Check parcel identity, sheriff/court status, title/liens, taxes, occupancy/condition constraints, comps and acquisition economics.',
-  })
-
-  const { error } = await supabase.from('public_signals').update({ property_id: property.id, review_status: 'Promoted', material_change: false }).eq('id', signal.id)
-  if (error) { window.alert(error.message); return }
-  await loadData()
 }
 
 async function loadData() {
   if (!state.session) return
-  const [propertiesResult, dealsResult, tasksResult, sourcesResult, signalsResult, feedsResult] = await Promise.all([
+  const [propertiesResult, dealsResult, tasksResult, sourcesResult, signalsResult, feedsResult, intelligenceResult] = await Promise.all([
     supabase.from('properties').select('id,address_line1,municipality,county,state,zip,block,lot,qualifier,verification_status,created_at').order('created_at', { ascending: false }),
     supabase.from('deals').select('id,property_id,lead_source,stage,status,next_action,deadline,created_at').order('created_at', { ascending: false }),
     supabase.from('tasks').select('id,deal_id,title,priority,status,due_at,created_at').order('created_at', { ascending: false }),
     supabase.from('source_records').select('id,property_id,source_type,source_org,source_url,verification_status,retrieved_at').order('retrieved_at', { ascending: false }).limit(100),
     supabase.from('public_signals').select('id,source_feed_id,external_id,signal_type,property_id,address_line1,municipality,county,state,zip,block,lot,case_number,sheriff_number,event_status,event_date,source_url,first_seen_at,last_seen_at,facts,review_status,material_change').order('first_seen_at', { ascending: false }).limit(1000),
     supabase.from('source_feeds').select('id,slug,display_name,jurisdiction,source_type,source_url,automation_mode,poll_minutes,last_checked_at,last_success_at,last_error,metadata').order('display_name'),
+    supabase.from('property_intelligence').select('*').order('updated_at', { ascending: false }),
   ])
-  const error = propertiesResult.error || dealsResult.error || tasksResult.error || sourcesResult.error || signalsResult.error || feedsResult.error
+  const error = propertiesResult.error || dealsResult.error || tasksResult.error || sourcesResult.error || signalsResult.error || feedsResult.error || intelligenceResult.error
   if (error) {
     root.innerHTML = `<div class="auth-shell"><section class="auth-card"><div class="eyebrow">DATABASE ERROR</div><h1>JJ Holdings OS could not load records</h1><p>${escapeHtml(error.message)}</p><button id="signout-error" class="secondary danger">Sign out</button></section></div>`
     document.querySelector('#signout-error').addEventListener('click', () => supabase.auth.signOut())
@@ -440,6 +609,10 @@ async function loadData() {
   state.sources = sourcesResult.data || []
   state.signals = signalsResult.data || []
   state.feeds = feedsResult.data || []
+  state.intelligence = intelligenceResult.data || []
+  if (state.selectedPropertyId && !state.properties.some((property) => property.id === state.selectedPropertyId)) {
+    state.selectedPropertyId = null
+  }
   renderApp()
 }
 
