@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JJ Holdings OS — Local Prototype</title>
+<style>
+  :root {
+    color-scheme: dark;
+    font-family: "Segoe UI", Arial, sans-serif;
+    background: #0b1220;
+    color: #edf2fa;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  button, input, select { font: inherit; }
+  button, select { cursor: pointer; }
+  button:focus-visible, input:focus-visible, select:focus-visible {
+    outline: 3px solid #72b7ff;
+    outline-offset: 3px;
+  }
+  header, main { max-width: 1250px; margin: auto; padding: 28px; }
+  header {
+    display: flex; justify-content: space-between;
+    align-items: center; gap: 20px;
+  }
+  h1 { margin: 6px 0; font-size: 30px; }
+  h2 { font-size: 21px; margin-top: 0; }
+  p { line-height: 1.5; }
+  .muted { color: #a9b8cf; }
+  .eyebrow { color: #72b7ff; font-size: 14px; font-weight: 700; }
+  .badge {
+    padding: 8px 12px; border-radius: 6px;
+    background: #243552; font-size: 14px;
+  }
+  .notice {
+    padding: 16px; border-left: 4px solid #e6b861;
+    background: #282419; margin-bottom: 24px;
+  }
+  .metrics {
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    gap: 16px; margin-bottom: 24px;
+  }
+  .card, section {
+    background: #131f32; border: 1px solid #2a3b55;
+    border-radius: 10px; padding: 22px;
+  }
+  .metric { display: block; font-size: 30px; margin-top: 10px; }
+  section { margin-bottom: 24px; }
+  .section-head, .filters {
+    display: flex; align-items: end; gap: 16px;
+    flex-wrap: wrap; justify-content: space-between;
+  }
+  label { display: grid; gap: 8px; font-size: 14px; }
+  input, select {
+    width: 100%; background: #0b1424; color: #edf2fa;
+    border: 1px solid #526783; padding: 11px;
+    border-radius: 6px; min-height: 44px;
+  }
+  .table-wrap { overflow-x: auto; margin-top: 20px; }
+  table { border-collapse: collapse; width: 100%; text-align: left; }
+  th, td { padding: 16px 10px; border-bottom: 1px solid #2a3b55; }
+  th { font-size: 14px; color: #a9b8cf; }
+  td { font-size: 16px; }
+  .stage { color: #94c8ff; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  .fields {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 16px;
+  }
+  button {
+    background: #80bfff; color: #081322; border: 0;
+    border-radius: 6px; padding: 12px 18px; font-weight: 700;
+  }
+  .result { padding: 18px; background: #0b1424; border-radius: 8px; }
+  .result strong { display: block; font-size: 26px; margin-top: 8px; }
+  .results { display: grid; gap: 14px; margin-top: 20px; }
+  li { margin: 14px 0; line-height: 1.5; }
+  footer { font-size: 14px; color: #a9b8cf; padding: 8px 0 24px; }
+  @media (max-width: 850px) {
+    .metrics { grid-template-columns: 1fr 1fr; }
+    .grid { grid-template-columns: 1fr; }
+    header { align-items: start; flex-direction: column; }
+  }
+  @media (max-width: 480px) {
+    header, main { padding: 18px; }
+    .metrics, .fields { grid-template-columns: 1fr; }
+    .filters, .filters label { width: 100%; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <div class="eyebrow">PRIVATE ACQUISITION WORKSPACE</div>
+    <h1>JJ Holdings OS</h1>
+    <div class="muted">Research → Evaluate → Acquire → Renovate → Resell</div>
+  </div>
+  <span class="badge">Local prototype · fictional data</span>
+</header>
+
+<main>
+  <div class="notice">
+    All properties and amounts below are fictional examples.
+    This prototype has no login, live feeds, or saved deal records.
+    Do not enter private homeowner information.
+  </div>
+
+  <div class="metrics">
+    <div class="card">
+      <span class="muted">Sample properties</span>
+      <strong class="metric">3</strong>
+    </div>
+    <div class="card">
+      <span class="muted">In research</span>
+      <strong class="metric">1</strong>
+    </div>
+    <div class="card">
+      <span class="muted">In evaluation</span>
+      <strong class="metric">1</strong>
+    </div>
+    <div class="card">
+      <span class="muted">On hold</span>
+      <strong class="metric">1</strong>
+    </div>
+  </div>
+
+  <section>
+    <div class="section-head">
+      <div>
+        <h2>Property pipeline</h2>
+        <p class="muted">Fictional examples of the workflow we are building.</p>
+      </div>
+      <div class="filters">
+        <label>Search sample deals
+          <input id="search" type="search" placeholder="Name or county">
+        </label>
+        <label>Stage
+          <select id="stage">
+            <option value="">All stages</option>
+            <option>Research</option>
+            <option>Evaluation</option>
+            <option>Hold</option>
+          </select>
+        </label>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Sample deal</th><th>County</th>
+            <th>Stage</th><th>Next action</th>
+          </tr>
+        </thead>
+        <tbody id="properties">
+          <tr data-stage="Research">
+            <td>Example A — Single-family</td>
+            <td>Monmouth</td>
+            <td class="stage">Research</td>
+            <td>Verify parcel identity and source records</td>
+          </tr>
+          <tr data-stage="Evaluation">
+            <td>Example B — Renovation candidate</td>
+            <td>Ocean</td>
+            <td class="stage">Evaluation</td>
+            <td>Document comparable sales and repair scope</td>
+          </tr>
+          <tr data-stage="Hold">
+            <td>Example C — Title questions</td>
+            <td>Monmouth</td>
+            <td class="stage">Hold</td>
+            <td>Obtain professional title and legal review</td>
+          </tr>
+        </tbody>
+      </table>
+      <p id="empty" hidden>No sample deals match your filters.</p>
+    </div>
+  </section>
+
+  <div class="grid">
+    <section>
+      <h2>Deal calculator</h2>
+      <p class="muted">
+        Sample estimates only. Enter total project costs.
+        Zero means no cost assumed, not an unknown amount.
+      </p>
+      <form id="calculator">
+        <div class="fields">
+          <label>Estimated resale price ($)
+            <input id="resale" type="number" min="0" step="100"
+                   value="450000" required>
+          </label>
+          <label>Proposed purchase price ($)
+            <input id="purchase" type="number" min="0" step="100"
+                   value="260000" required>
+          </label>
+          <label>Renovation cost ($)
+            <input id="rehab" type="number" min="0" step="100"
+                   value="65000" required>
+          </label>
+          <label>Renovation contingency ($)
+            <input id="contingency" type="number" min="0" step="100"
+                   value="10000" required>
+          </label>
+          <label>Financing and holding costs ($)
+            <input id="holding" type="number" min="0" step="100"
+                   value="18000" required>
+          </label>
+          <label>Buying and selling costs ($)
+            <input id="closing" type="number" min="0" step="100"
+                   value="32000" required>
+          </label>
+          <label>Other project costs ($)
+            <input id="other" type="number" min="0" step="100"
+                   value="5000" required>
+          </label>
+          <label>Target project profit ($)
+            <input id="target" type="number" min="0" step="100"
+                   value="45000" required>
+          </label>
+        </div>
+        <p><button type="submit">Calculate scenario</button></p>
+      </form>
+
+      <div class="results" aria-live="polite">
+        <div class="result">
+          Estimated total project cost
+          <strong id="totalResult">—</strong>
+        </div>
+        <div class="result">
+          Estimated project profit
+          <strong id="profitResult">—</strong>
+        </div>
+        <div class="result">
+          Maximum purchase price for target profit
+          <strong id="maxResult">—</strong>
+        </div>
+      </div>
+      <p class="muted" id="calculationNote"></p>
+      <p class="muted">
+        Profit is before income taxes and investor distributions.
+        This calculation is not an appraisal, offer approval,
+        or legal, tax, or financial advice.
+      </p>
+    </section>
+
+    <div>
+      <section>
+        <h2>Next actions</h2>
+        <ol>
+          <li>Confirm each property's identity and record source.</li>
+          <li>Record case status and dated deadlines.</li>
+          <li>Verify title, liens, and payoff information.</li>
+          <li>Inspect condition and price the repair scope.</li>
+          <li>Support value estimates with comparable sales.</li>
+          <li>Obtain professional review before outreach or a transaction.</li>
+        </ol>
+      </section>
+      <section>
+        <h2>BBS renovation work</h2>
+        <p>
+          Brooks Building Solutions LLC remains the separate
+          construction and property-preservation vendor.
+        </p>
+        <p class="muted">
+          The next development phase will track written scopes,
+          budgets, invoices, change orders, and completion records.
+          BBS charges belong in project costs; they are not extra
+          acquisition profit.
+        </p>
+      </section>
+    </div>
+  </div>
+
+  <footer>
+    JJ Holdings OS is an internal project name.
+    James Joseph Holdings LLC is a proposed name;
+    formation and name availability have not been verified.
+  </footer>
+</main>
+
+<script>
+  const search = document.getElementById("search");
+  const stage = document.getElementById("stage");
+  const rows = [...document.querySelectorAll("#properties tr")];
+
+  function filterProperties() {
+    const query = search.value.trim().toLowerCase();
+    let visible = 0;
+    rows.forEach(row => {
+      const matchesText = row.textContent.toLowerCase().includes(query);
+      const matchesStage = !stage.value || row.dataset.stage === stage.value;
+      row.hidden = !(matchesText && matchesStage);
+      if (!row.hidden) visible++;
+    });
+    document.getElementById("empty").hidden = visible > 0;
+  }
+
+  search.addEventListener("input", filterProperties);
+  stage.addEventListener("change", filterProperties);
+
+  const currency = new Intl.NumberFormat("en-US", {
+    style: "currency", currency: "USD", maximumFractionDigits: 0
+  });
+
+  function calculate() {
+    const names = [
+      "resale", "purchase", "rehab", "contingency",
+      "holding", "closing", "other", "target"
+    ];
+    const values = {};
+    for (const name of names) {
+      const input = document.getElementById(name);
+      if (input.value.trim() === "") return;
+      const value = Number(input.value);
+      if (!Number.isFinite(value) || value < 0) return;
+      values[name] = value;
+    }
+
+    const costs = values.rehab + values.contingency +
+      values.holding + values.closing + values.other;
+    const total = values.purchase + costs;
+    const profit = values.resale - total;
+    const maximum = values.resale - costs - values.target;
+
+    document.getElementById("totalResult").textContent = currency.format(total);
+    document.getElementById("profitResult").textContent = currency.format(profit);
+    document.getElementById("maxResult").textContent = currency.format(maximum);
+    document.getElementById("calculationNote").textContent =
+      maximum < 0
+        ? "These assumptions do not support a nonnegative purchase price at your target profit."
+        : profit < values.target
+          ? "This scenario falls below your target profit. Review the price and cost assumptions."
+          : "This scenario meets your entered profit target on paper. Evidence and professional review are still required.";
+  }
+
+  document.getElementById("calculator").addEventListener("submit", event => {
+    event.preventDefault();
+    calculate();
+  });
+
+  calculate();
+</script>
+</body>
+</html>
