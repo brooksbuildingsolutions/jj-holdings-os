@@ -3,342 +3,413 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>JJ Holdings OS — Local Prototype</title>
+<title>JJ Holdings OS — Command Center</title>
 <style>
   :root {
     color-scheme: dark;
-    font-family: "Segoe UI", Arial, sans-serif;
-    background: #0b1220;
-    color: #edf2fa;
+    font-family: Inter, "Segoe UI", Arial, sans-serif;
+    --bg: #09111f;
+    --panel: #111d30;
+    --panel2: #0d1727;
+    --line: #253750;
+    --text: #edf4ff;
+    --muted: #9eb0c8;
+    --accent: #62b0ff;
+    --accent2: #8dd0ff;
+    --warn: #e9be67;
+    --good: #7fd3a6;
+    --bad: #ff9b9b;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; }
+  body { margin: 0; background: var(--bg); color: var(--text); }
   button, input, select { font: inherit; }
   button, select { cursor: pointer; }
-  button:focus-visible, input:focus-visible, select:focus-visible {
-    outline: 3px solid #72b7ff;
-    outline-offset: 3px;
+  a { color: var(--accent2); }
+  .app { min-height: 100vh; display: grid; grid-template-columns: 245px 1fr; }
+  aside {
+    position: sticky; top: 0; height: 100vh; padding: 24px 18px;
+    background: #08101c; border-right: 1px solid var(--line);
   }
-  header, main { max-width: 1250px; margin: auto; padding: 28px; }
-  header {
-    display: flex; justify-content: space-between;
-    align-items: center; gap: 20px;
+  .brand { padding: 4px 10px 24px; }
+  .eyebrow { color: var(--accent); font-weight: 800; font-size: 12px; letter-spacing: .08em; }
+  h1 { font-size: 25px; margin: 7px 0 5px; }
+  .brand p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+  nav { display: grid; gap: 7px; }
+  nav button {
+    width: 100%; border: 1px solid transparent; background: transparent; color: #c7d5e7;
+    text-align: left; border-radius: 8px; padding: 11px 12px;
   }
-  h1 { margin: 6px 0; font-size: 30px; }
-  h2 { font-size: 21px; margin-top: 0; }
-  p { line-height: 1.5; }
-  .muted { color: #a9b8cf; }
-  .eyebrow { color: #72b7ff; font-size: 14px; font-weight: 700; }
-  .badge {
-    padding: 8px 12px; border-radius: 6px;
-    background: #243552; font-size: 14px;
-  }
-  .notice {
-    padding: 16px; border-left: 4px solid #e6b861;
-    background: #282419; margin-bottom: 24px;
-  }
-  .metrics {
-    display: grid; grid-template-columns: repeat(4, 1fr);
-    gap: 16px; margin-bottom: 24px;
-  }
-  .card, section {
-    background: #131f32; border: 1px solid #2a3b55;
-    border-radius: 10px; padding: 22px;
-  }
-  .metric { display: block; font-size: 30px; margin-top: 10px; }
-  section { margin-bottom: 24px; }
-  .section-head, .filters {
-    display: flex; align-items: end; gap: 16px;
-    flex-wrap: wrap; justify-content: space-between;
-  }
-  label { display: grid; gap: 8px; font-size: 14px; }
+  nav button:hover, nav button.active { background: #13233a; border-color: #294566; color: white; }
+  .side-note { position: absolute; left: 18px; right: 18px; bottom: 20px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font-size: 12px; line-height: 1.45; }
+  main { min-width: 0; padding: 28px; }
+  .topbar { display: flex; gap: 16px; align-items: start; justify-content: space-between; margin-bottom: 20px; }
+  .topbar h2 { margin: 0 0 7px; font-size: 28px; }
+  .topbar p { margin: 0; color: var(--muted); }
+  .badge { background: #19314e; color: #bfe0ff; border: 1px solid #31577d; border-radius: 999px; padding: 8px 12px; font-size: 12px; white-space: nowrap; }
+  .notice { border-left: 4px solid var(--warn); background: #2b2518; padding: 14px 16px; margin-bottom: 20px; line-height: 1.5; }
+  .view { display: none; }
+  .view.active { display: block; }
+  .metrics { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 14px; margin-bottom: 18px; }
+  .card, .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 11px; }
+  .card { padding: 18px; }
+  .card small { display: block; color: var(--muted); }
+  .metric { display: block; font-size: 29px; margin-top: 8px; }
+  .panel { padding: 20px; margin-bottom: 18px; }
+  .panel h3 { margin: 0 0 5px; font-size: 19px; }
+  .sub { margin: 0; color: var(--muted); line-height: 1.5; }
+  .grid-2 { display: grid; grid-template-columns: 1.3fr .7fr; gap: 18px; }
+  .grid-even { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .section-head { display: flex; align-items: end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .filters { display: flex; gap: 10px; flex-wrap: wrap; }
+  label { display: grid; gap: 7px; color: #c7d5e7; font-size: 13px; }
   input, select {
-    width: 100%; background: #0b1424; color: #edf2fa;
-    border: 1px solid #526783; padding: 11px;
-    border-radius: 6px; min-height: 44px;
+    min-height: 42px; background: var(--panel2); color: var(--text); border: 1px solid #405670;
+    border-radius: 7px; padding: 9px 11px;
   }
-  .table-wrap { overflow-x: auto; margin-top: 20px; }
-  table { border-collapse: collapse; width: 100%; text-align: left; }
-  th, td { padding: 16px 10px; border-bottom: 1px solid #2a3b55; }
-  th { font-size: 14px; color: #a9b8cf; }
-  td { font-size: 16px; }
-  .stage { color: #94c8ff; }
-  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
-  .fields {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 16px;
+  input:focus-visible, select:focus-visible, button:focus-visible { outline: 3px solid #69b8ff; outline-offset: 2px; }
+  .table-wrap { overflow-x: auto; margin-top: 16px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 13px 10px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  td { font-size: 14px; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover { background: #15243a; }
+  .pill { display: inline-block; border: 1px solid #3b5677; border-radius: 999px; padding: 4px 8px; font-size: 12px; color: #c8e4ff; background: #152941; }
+  .pill.warn { color: #ffe5ad; border-color: #725e31; background: #302819; }
+  .pill.good { color: #c8f5dc; border-color: #376a4f; background: #173126; }
+  .detail { display: grid; gap: 12px; }
+  .detail-row { display: flex; justify-content: space-between; gap: 20px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+  .detail-row span:first-child { color: var(--muted); }
+  .action-list { display: grid; gap: 10px; margin-top: 14px; }
+  .action { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 13px; }
+  .action strong { display: block; margin-bottom: 5px; }
+  .fields { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 13px; }
+  .results { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; margin-top: 16px; }
+  .result { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 14px; color: var(--muted); }
+  .result strong { display: block; font-size: 23px; color: white; margin-top: 7px; }
+  .btn { border: 0; background: var(--accent); color: #07111d; border-radius: 7px; padding: 11px 15px; font-weight: 800; }
+  .btn.secondary { background: #1d3350; color: white; border: 1px solid #375779; }
+  .button-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 15px; }
+  .checklist { display: grid; gap: 9px; margin-top: 14px; }
+  .check { display: flex; gap: 10px; align-items: start; background: var(--panel2); border: 1px solid var(--line); padding: 11px; border-radius: 8px; }
+  .check input { width: auto; min-height: auto; margin-top: 2px; }
+  .check span { line-height: 1.4; }
+  .task-board { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 14px; margin-top: 15px; }
+  .task-col { background: var(--panel2); border: 1px solid var(--line); border-radius: 9px; padding: 13px; }
+  .task-col h4 { margin: 0 0 12px; }
+  .task { background: #14243a; border: 1px solid #2e4665; padding: 11px; border-radius: 8px; margin-bottom: 10px; font-size: 13px; line-height: 1.4; }
+  .task small { color: var(--muted); display: block; margin-top: 6px; }
+  .source-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin-top: 16px; }
+  .source { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
+  .source strong { display: block; margin-bottom: 5px; }
+  .source p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
+  .muted { color: var(--muted); }
+  .good-text { color: var(--good); }
+  .bad-text { color: var(--bad); }
+  footer { color: var(--muted); font-size: 12px; line-height: 1.5; padding: 12px 2px 30px; }
+  @media (max-width: 1000px) {
+    .app { grid-template-columns: 1fr; }
+    aside { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+    nav { grid-template-columns: repeat(3, 1fr); }
+    .side-note { position: static; margin-top: 14px; }
+    .grid-2, .grid-even { grid-template-columns: 1fr; }
   }
-  button {
-    background: #80bfff; color: #081322; border: 0;
-    border-radius: 6px; padding: 12px 18px; font-weight: 700;
-  }
-  .result { padding: 18px; background: #0b1424; border-radius: 8px; }
-  .result strong { display: block; font-size: 26px; margin-top: 8px; }
-  .results { display: grid; gap: 14px; margin-top: 20px; }
-  li { margin: 14px 0; line-height: 1.5; }
-  footer { font-size: 14px; color: #a9b8cf; padding: 8px 0 24px; }
-  @media (max-width: 850px) {
-    .metrics { grid-template-columns: 1fr 1fr; }
-    .grid { grid-template-columns: 1fr; }
-    header { align-items: start; flex-direction: column; }
-  }
-  @media (max-width: 480px) {
-    header, main { padding: 18px; }
-    .metrics, .fields { grid-template-columns: 1fr; }
-    .filters, .filters label { width: 100%; }
+  @media (max-width: 700px) {
+    main { padding: 18px; }
+    .metrics, .results, .task-board, .source-grid, .fields { grid-template-columns: 1fr; }
+    nav { grid-template-columns: 1fr 1fr; }
+    .topbar { flex-direction: column; }
   }
 </style>
 </head>
 <body>
-<header>
-  <div>
-    <div class="eyebrow">PRIVATE ACQUISITION WORKSPACE</div>
-    <h1>JJ Holdings OS</h1>
-    <div class="muted">Research → Evaluate → Acquire → Renovate → Resell</div>
-  </div>
-  <span class="badge">Local prototype · fictional data</span>
-</header>
+<div class="app">
+  <aside>
+    <div class="brand">
+      <div class="eyebrow">PRIVATE ACQUISITION WORKSPACE</div>
+      <h1>JJ Holdings OS</h1>
+      <p>Research → Underwrite → Acquire → Renovate → Resell</p>
+    </div>
+    <nav aria-label="Primary">
+      <button class="active" data-view="command">Command center</button>
+      <button data-view="pipeline">Pipeline</button>
+      <button data-view="underwriting">Underwriting</button>
+      <button data-view="tasks">Tasks</button>
+      <button data-view="bbs">BBS / Rehab</button>
+      <button data-view="sources">Source registry</button>
+    </nav>
+    <div class="side-note">
+      Phase 1 prototype. No authentication, database, or encrypted record storage yet. Do not enter private homeowner data.
+    </div>
+  </aside>
 
-<main>
-  <div class="notice">
-    All properties and amounts below are fictional examples.
-    This prototype has no login, live feeds, or saved deal records.
-    Do not enter private homeowner information.
-  </div>
-
-  <div class="metrics">
-    <div class="card">
-      <span class="muted">Sample properties</span>
-      <strong class="metric">3</strong>
-    </div>
-    <div class="card">
-      <span class="muted">In research</span>
-      <strong class="metric">1</strong>
-    </div>
-    <div class="card">
-      <span class="muted">In evaluation</span>
-      <strong class="metric">1</strong>
-    </div>
-    <div class="card">
-      <span class="muted">On hold</span>
-      <strong class="metric">1</strong>
-    </div>
-  </div>
-
-  <section>
-    <div class="section-head">
+  <main>
+    <div class="topbar">
       <div>
-        <h2>Property pipeline</h2>
-        <p class="muted">Fictional examples of the workflow we are building.</p>
+        <h2 id="pageTitle">Command center</h2>
+        <p id="pageSub">One screen for acquisition decisions, deadlines, rehab, and next actions.</p>
       </div>
-      <div class="filters">
-        <label>Search sample deals
-          <input id="search" type="search" placeholder="Name or county">
-        </label>
-        <label>Stage
-          <select id="stage">
-            <option value="">All stages</option>
-            <option>Research</option>
-            <option>Evaluation</option>
-            <option>Hold</option>
-          </select>
-        </label>
-      </div>
+      <span class="badge">Phase 1 · sample data only</span>
     </div>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Sample deal</th><th>County</th>
-            <th>Stage</th><th>Next action</th>
-          </tr>
-        </thead>
-        <tbody id="properties">
-          <tr data-stage="Research">
-            <td>Example A — Single-family</td>
-            <td>Monmouth</td>
-            <td class="stage">Research</td>
-            <td>Verify parcel identity and source records</td>
-          </tr>
-          <tr data-stage="Evaluation">
-            <td>Example B — Renovation candidate</td>
-            <td>Ocean</td>
-            <td class="stage">Evaluation</td>
-            <td>Document comparable sales and repair scope</td>
-          </tr>
-          <tr data-stage="Hold">
-            <td>Example C — Title questions</td>
-            <td>Monmouth</td>
-            <td class="stage">Hold</td>
-            <td>Obtain professional title and legal review</td>
-          </tr>
-        </tbody>
-      </table>
-      <p id="empty" hidden>No sample deals match your filters.</p>
+
+    <div class="notice">
+      This build is intentionally restricted to fictional/sample records until authentication, a secure database, permissions, backups, and a documented privacy policy are in place.
     </div>
-  </section>
 
-  <div class="grid">
-    <section>
-      <h2>Deal calculator</h2>
-      <p class="muted">
-        Sample estimates only. Enter total project costs.
-        Zero means no cost assumed, not an unknown amount.
-      </p>
-      <form id="calculator">
-        <div class="fields">
-          <label>Estimated resale price ($)
-            <input id="resale" type="number" min="0" step="100"
-                   value="450000" required>
-          </label>
-          <label>Proposed purchase price ($)
-            <input id="purchase" type="number" min="0" step="100"
-                   value="260000" required>
-          </label>
-          <label>Renovation cost ($)
-            <input id="rehab" type="number" min="0" step="100"
-                   value="65000" required>
-          </label>
-          <label>Renovation contingency ($)
-            <input id="contingency" type="number" min="0" step="100"
-                   value="10000" required>
-          </label>
-          <label>Financing and holding costs ($)
-            <input id="holding" type="number" min="0" step="100"
-                   value="18000" required>
-          </label>
-          <label>Buying and selling costs ($)
-            <input id="closing" type="number" min="0" step="100"
-                   value="32000" required>
-          </label>
-          <label>Other project costs ($)
-            <input id="other" type="number" min="0" step="100"
-                   value="5000" required>
-          </label>
-          <label>Target project profit ($)
-            <input id="target" type="number" min="0" step="100"
-                   value="45000" required>
-          </label>
-        </div>
-        <p><button type="submit">Calculate scenario</button></p>
-      </form>
+    <section id="command" class="view active">
+      <div class="metrics">
+        <div class="card"><small>Active sample deals</small><strong class="metric" id="metricDeals">3</strong></div>
+        <div class="card"><small>Needs action</small><strong class="metric">2</strong></div>
+        <div class="card"><small>Underwriting complete</small><strong class="metric">1</strong></div>
+        <div class="card"><small>Rehab budgets open</small><strong class="metric">1</strong></div>
+      </div>
 
-      <div class="results" aria-live="polite">
-        <div class="result">
-          Estimated total project cost
-          <strong id="totalResult">—</strong>
+      <div class="grid-2">
+        <div class="panel">
+          <div class="section-head">
+            <div><h3>Priority queue</h3><p class="sub">What should move next.</p></div>
+          </div>
+          <div class="action-list">
+            <div class="action"><strong>1. Verify source records</strong><span class="muted">Sample Monmouth 01 · confirm parcel, docket/case source, and dated status.</span></div>
+            <div class="action"><strong>2. Finish repair scope</strong><span class="muted">Sample Ocean 02 · price major systems before relying on the underwriting.</span></div>
+            <div class="action"><strong>3. Clear title question</strong><span class="muted">Sample Burlington 03 · do not advance until professional title review resolves the hold.</span></div>
+          </div>
         </div>
-        <div class="result">
-          Estimated project profit
-          <strong id="profitResult">—</strong>
-        </div>
-        <div class="result">
-          Maximum purchase price for target profit
-          <strong id="maxResult">—</strong>
+        <div class="panel">
+          <h3>Stage gates</h3>
+          <p class="sub">A deal does not move forward just because the numbers look attractive.</p>
+          <div class="checklist">
+            <label class="check"><input type="checkbox" checked disabled><span>Property identity and public source verified</span></label>
+            <label class="check"><input type="checkbox" disabled><span>Title / lien review complete</span></label>
+            <label class="check"><input type="checkbox" disabled><span>Repair scope supported by inspection</span></label>
+            <label class="check"><input type="checkbox" disabled><span>Value supported by documented comps</span></label>
+            <label class="check"><input type="checkbox" disabled><span>Offer / contract reviewed before live use</span></label>
+          </div>
         </div>
       </div>
-      <p class="muted" id="calculationNote"></p>
-      <p class="muted">
-        Profit is before income taxes and investor distributions.
-        This calculation is not an appraisal, offer approval,
-        or legal, tax, or financial advice.
-      </p>
+
+      <div class="panel">
+        <h3>Operating model</h3>
+        <p class="sub">JJ Holdings tracks the acquisition economics. Brooks Building Solutions remains a separate construction/property-services vendor whose approved work is entered as a project cost, not hidden acquisition profit.</p>
+      </div>
     </section>
 
-    <div>
-      <section>
-        <h2>Next actions</h2>
-        <ol>
-          <li>Confirm each property's identity and record source.</li>
-          <li>Record case status and dated deadlines.</li>
-          <li>Verify title, liens, and payoff information.</li>
-          <li>Inspect condition and price the repair scope.</li>
-          <li>Support value estimates with comparable sales.</li>
-          <li>Obtain professional review before outreach or a transaction.</li>
-        </ol>
-      </section>
-      <section>
-        <h2>BBS renovation work</h2>
-        <p>
-          Brooks Building Solutions LLC remains the separate
-          construction and property-preservation vendor.
-        </p>
-        <p class="muted">
-          The next development phase will track written scopes,
-          budgets, invoices, change orders, and completion records.
-          BBS charges belong in project costs; they are not extra
-          acquisition profit.
-        </p>
-      </section>
-    </div>
-  </div>
+    <section id="pipeline" class="view">
+      <div class="grid-2">
+        <div class="panel">
+          <div class="section-head">
+            <div><h3>Acquisition pipeline</h3><p class="sub">Select a row to open its current deal snapshot.</p></div>
+            <div class="filters">
+              <label>Search<input id="search" type="search" placeholder="Deal, county, stage"></label>
+              <label>Stage<select id="stageFilter"><option value="">All</option><option>Research</option><option>Underwriting</option><option>Hold</option></select></label>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Deal</th><th>County</th><th>Stage</th><th>ARV</th><th>Next action</th></tr></thead>
+              <tbody id="dealRows"></tbody>
+            </table>
+          </div>
+          <p id="noDeals" class="muted" hidden>No sample deals match the current filter.</p>
+        </div>
+        <div class="panel">
+          <h3>Deal snapshot</h3>
+          <p class="sub" id="detailHint">Selected sample record.</p>
+          <div class="detail" id="dealDetail"></div>
+          <div class="button-row">
+            <button class="btn secondary" type="button" data-jump="underwriting">Open underwriting</button>
+            <button class="btn secondary" type="button" data-jump="tasks">Open tasks</button>
+          </div>
+        </div>
+      </div>
+    </section>
 
-  <footer>
-    JJ Holdings OS is an internal project name.
-    James Joseph Holdings LLC is a proposed name;
-    formation and name availability have not been verified.
-  </footer>
-</main>
+    <section id="underwriting" class="view">
+      <div class="grid-even">
+        <div class="panel">
+          <h3>Deal underwriting</h3>
+          <p class="sub">A project-cost model for acquisition decisions. Values are sample assumptions.</p>
+          <form id="calcForm">
+            <div class="fields" style="margin-top:14px">
+              <label>Estimated resale / ARV ($)<input id="arv" type="number" min="0" step="1000" value="525000"></label>
+              <label>Purchase price ($)<input id="purchase" type="number" min="0" step="1000" value="305000"></label>
+              <label>BBS / rehab budget ($)<input id="rehab" type="number" min="0" step="1000" value="72000"></label>
+              <label>Rehab contingency ($)<input id="contingency" type="number" min="0" step="1000" value="12000"></label>
+              <label>Holding + financing ($)<input id="holding" type="number" min="0" step="1000" value="21000"></label>
+              <label>Buy + sell costs ($)<input id="closing" type="number" min="0" step="1000" value="39000"></label>
+              <label>Other project costs ($)<input id="other" type="number" min="0" step="1000" value="6000"></label>
+              <label>Target project profit ($)<input id="target" type="number" min="0" step="1000" value="50000"></label>
+            </div>
+            <div class="button-row"><button class="btn" type="submit">Recalculate</button></div>
+          </form>
+          <div class="results">
+            <div class="result">Total project cost<strong id="totalCost">—</strong></div>
+            <div class="result">Projected profit<strong id="projectedProfit">—</strong></div>
+            <div class="result">Max purchase @ target<strong id="maxPurchase">—</strong></div>
+          </div>
+          <p id="calcNote" class="muted"></p>
+        </div>
+        <div class="panel">
+          <h3>Decision evidence</h3>
+          <p class="sub">Numbers are only usable when their inputs are supported.</p>
+          <div class="checklist">
+            <label class="check"><input type="checkbox"><span>ARV supported by relevant comparable sales</span></label>
+            <label class="check"><input type="checkbox"><span>Taxes and assessments verified</span></label>
+            <label class="check"><input type="checkbox"><span>Known liens / payoff included</span></label>
+            <label class="check"><input type="checkbox"><span>Repair estimate tied to written scope</span></label>
+            <label class="check"><input type="checkbox"><span>Holding period assumption documented</span></label>
+            <label class="check"><input type="checkbox"><span>Selling costs and commissions modeled</span></label>
+          </div>
+          <p class="muted">This tool is not an appraisal, title report, legal opinion, financing commitment, or guarantee of profit.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="tasks" class="view">
+      <div class="panel">
+        <h3>Acquisition task board</h3>
+        <p class="sub">The live version will tie every task to a property, owner, deadline, source record, and responsible person.</p>
+        <div class="task-board">
+          <div class="task-col"><h4>Today</h4><div class="task">Verify parcel and source record<small>Sample Monmouth 01 · Research</small></div><div class="task">Price roof + HVAC scope<small>Sample Ocean 02 · Rehab</small></div></div>
+          <div class="task-col"><h4>Waiting</h4><div class="task">Title review response<small>Sample Burlington 03 · Hold</small></div><div class="task">Comparable-sale review<small>Sample Ocean 02 · Underwriting</small></div></div>
+          <div class="task-col"><h4>Before offer</h4><div class="task">Document seller options / disclosures<small>Required stage gate</small></div><div class="task">Confirm funding and closing assumptions<small>Required stage gate</small></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="bbs" class="view">
+      <div class="grid-even">
+        <div class="panel">
+          <h3>BBS project controls</h3>
+          <p class="sub">Brooks Building Solutions work should be tracked like an arm's-length project cost.</p>
+          <div class="checklist">
+            <label class="check"><input type="checkbox"><span>Written scope of work</span></label>
+            <label class="check"><input type="checkbox"><span>Labor + material budget</span></label>
+            <label class="check"><input type="checkbox"><span>Photo documentation before / during / after</span></label>
+            <label class="check"><input type="checkbox"><span>Change orders approved before added work</span></label>
+            <label class="check"><input type="checkbox"><span>Invoices posted to project ledger</span></label>
+            <label class="check"><input type="checkbox"><span>Completion / punch-list signoff</span></label>
+          </div>
+        </div>
+        <div class="panel">
+          <h3>Sample rehab budget</h3>
+          <div class="detail" style="margin-top:14px">
+            <div class="detail-row"><span>Demolition / cleanout</span><strong>$8,500</strong></div>
+            <div class="detail-row"><span>Interior repairs</span><strong>$21,000</strong></div>
+            <div class="detail-row"><span>Kitchen / bath</span><strong>$24,500</strong></div>
+            <div class="detail-row"><span>Exterior / site</span><strong>$10,000</strong></div>
+            <div class="detail-row"><span>Licensed trades allowance</span><strong>$8,000</strong></div>
+            <div class="detail-row"><span>Total base rehab</span><strong>$72,000</strong></div>
+          </div>
+          <p class="muted">Future build: line-item work orders, subcontractor assignments, purchase orders, draws, invoice attachments, and variance tracking.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="sources" class="view">
+      <div class="panel">
+        <h3>Source registry</h3>
+        <p class="sub">The real system should preserve where every important fact came from, when it was retrieved, and whether it has been independently verified.</p>
+        <div class="source-grid">
+          <div class="source"><strong>County clerk / recorded documents</strong><p>Mortgages, deeds, assignments, notices, and other recorded instruments. Store document identifiers and retrieval date.</p></div>
+          <div class="source"><strong>Tax assessor / parcel record</strong><p>Block/lot, assessed ownership, property characteristics, and municipal identifiers. Never treat assessor data as a full title report.</p></div>
+          <div class="source"><strong>Court / foreclosure case source</strong><p>Docket, parties, filed dates, status, and court events. Preserve the exact source and timestamp.</p></div>
+          <div class="source"><strong>Sheriff sale source</strong><p>Sale scheduling, adjournments, status, and public sale details. Dates can change; recheck close to any decision.</p></div>
+          <div class="source"><strong>Comparable sales evidence</strong><p>Document each comp, why it was included, adjustment assumptions, and source date.</p></div>
+          <div class="source"><strong>Professional reports</strong><p>Attorney/title review, inspection findings, contractor scopes, and other expert inputs should be linked rather than paraphrased from memory.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      JJ Holdings OS is an internal prototype. It does not provide legal, tax, lending, appraisal, credit-repair, foreclosure-rescue, or investment advice. Real transaction workflows require appropriate New Jersey professional review and secure handling of private information.
+    </footer>
+  </main>
+</div>
 
 <script>
-  const search = document.getElementById("search");
-  const stage = document.getElementById("stage");
-  const rows = [...document.querySelectorAll("#properties tr")];
+  const titles = {
+    command: ["Command center", "One screen for acquisition decisions, deadlines, rehab, and next actions."],
+    pipeline: ["Pipeline", "Track where every opportunity sits and why it can or cannot move forward."],
+    underwriting: ["Underwriting", "Model acquisition economics and document the evidence behind every assumption."],
+    tasks: ["Tasks", "Keep the next action and deadline visible across the acquisition pipeline."],
+    bbs: ["BBS / Rehab", "Keep construction scope, budget, approvals, and documentation separate and auditable."],
+    sources: ["Source registry", "Maintain provenance for every material property, case, title, and valuation fact."]
+  };
 
-  function filterProperties() {
-    const query = search.value.trim().toLowerCase();
-    let visible = 0;
-    rows.forEach(row => {
-      const matchesText = row.textContent.toLowerCase().includes(query);
-      const matchesStage = !stage.value || row.dataset.stage === stage.value;
-      row.hidden = !(matchesText && matchesStage);
-      if (!row.hidden) visible++;
-    });
-    document.getElementById("empty").hidden = visible > 0;
+  function showView(id) {
+    document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === id));
+    document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.view === id));
+    document.getElementById('pageTitle').textContent = titles[id][0];
+    document.getElementById('pageSub').textContent = titles[id][1];
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  search.addEventListener("input", filterProperties);
-  stage.addEventListener("change", filterProperties);
+  document.querySelectorAll('nav button').forEach(btn => btn.addEventListener('click', () => showView(btn.dataset.view)));
+  document.querySelectorAll('[data-jump]').forEach(btn => btn.addEventListener('click', () => showView(btn.dataset.jump)));
 
-  const currency = new Intl.NumberFormat("en-US", {
-    style: "currency", currency: "USD", maximumFractionDigits: 0
-  });
+  const deals = [
+    { id: 1, name: 'Sample Monmouth 01', county: 'Monmouth', stage: 'Research', arv: 650000, purchase: 390000, rehab: 105000, source: 'Public-record research', confidence: 'Medium', next: 'Verify parcel identity and dated source records', risk: 'Source record verification incomplete' },
+    { id: 2, name: 'Sample Ocean 02', county: 'Ocean', stage: 'Underwriting', arv: 525000, purchase: 305000, rehab: 72000, source: 'Public record + sample comps', confidence: 'Medium', next: 'Finish repair scope and comparable-sale support', risk: 'Major system costs not fully scoped' },
+    { id: 3, name: 'Sample Burlington 03', county: 'Burlington', stage: 'Hold', arv: 430000, purchase: 250000, rehab: 61000, source: 'Sample record set', confidence: 'Low', next: 'Resolve title question before further action', risk: 'Title / lien issue requires professional review' }
+  ];
+
+  const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+  const rows = document.getElementById('dealRows');
+  const search = document.getElementById('search');
+  const stageFilter = document.getElementById('stageFilter');
+  let selectedDeal = deals[0];
+
+  function pillClass(stage) { return stage === 'Hold' ? 'pill warn' : stage === 'Underwriting' ? 'pill good' : 'pill'; }
+
+  function renderDeals() {
+    const q = search.value.trim().toLowerCase();
+    const filtered = deals.filter(d => (!stageFilter.value || d.stage === stageFilter.value) && `${d.name} ${d.county} ${d.stage} ${d.next}`.toLowerCase().includes(q));
+    rows.innerHTML = filtered.map(d => `<tr data-id="${d.id}"><td><strong>${d.name}</strong></td><td>${d.county}</td><td><span class="${pillClass(d.stage)}">${d.stage}</span></td><td>${currency.format(d.arv)}</td><td>${d.next}</td></tr>`).join('');
+    document.getElementById('noDeals').hidden = filtered.length > 0;
+    rows.querySelectorAll('tr').forEach(tr => tr.addEventListener('click', () => { selectedDeal = deals.find(d => d.id === Number(tr.dataset.id)); renderDetail(); }));
+  }
+
+  function renderDetail() {
+    document.getElementById('detailHint').textContent = selectedDeal.name;
+    document.getElementById('dealDetail').innerHTML = `
+      <div class="detail-row"><span>County</span><strong>${selectedDeal.county}</strong></div>
+      <div class="detail-row"><span>Stage</span><strong>${selectedDeal.stage}</strong></div>
+      <div class="detail-row"><span>Sample ARV</span><strong>${currency.format(selectedDeal.arv)}</strong></div>
+      <div class="detail-row"><span>Sample purchase</span><strong>${currency.format(selectedDeal.purchase)}</strong></div>
+      <div class="detail-row"><span>Sample rehab</span><strong>${currency.format(selectedDeal.rehab)}</strong></div>
+      <div class="detail-row"><span>Source confidence</span><strong>${selectedDeal.confidence}</strong></div>
+      <div class="detail-row"><span>Primary risk</span><strong>${selectedDeal.risk}</strong></div>
+      <div class="detail-row"><span>Next action</span><strong>${selectedDeal.next}</strong></div>`;
+  }
+
+  search.addEventListener('input', renderDeals);
+  stageFilter.addEventListener('change', renderDeals);
+  renderDeals();
+  renderDetail();
+
+  function num(id) {
+    const value = Number(document.getElementById(id).value);
+    return Number.isFinite(value) && value >= 0 ? value : 0;
+  }
 
   function calculate() {
-    const names = [
-      "resale", "purchase", "rehab", "contingency",
-      "holding", "closing", "other", "target"
-    ];
-    const values = {};
-    for (const name of names) {
-      const input = document.getElementById(name);
-      if (input.value.trim() === "") return;
-      const value = Number(input.value);
-      if (!Number.isFinite(value) || value < 0) return;
-      values[name] = value;
-    }
-
-    const costs = values.rehab + values.contingency +
-      values.holding + values.closing + values.other;
-    const total = values.purchase + costs;
-    const profit = values.resale - total;
-    const maximum = values.resale - costs - values.target;
-
-    document.getElementById("totalResult").textContent = currency.format(total);
-    document.getElementById("profitResult").textContent = currency.format(profit);
-    document.getElementById("maxResult").textContent = currency.format(maximum);
-    document.getElementById("calculationNote").textContent =
-      maximum < 0
-        ? "These assumptions do not support a nonnegative purchase price at your target profit."
-        : profit < values.target
-          ? "This scenario falls below your target profit. Review the price and cost assumptions."
-          : "This scenario meets your entered profit target on paper. Evidence and professional review are still required.";
+    const arv = num('arv');
+    const purchase = num('purchase');
+    const costs = num('rehab') + num('contingency') + num('holding') + num('closing') + num('other');
+    const total = purchase + costs;
+    const profit = arv - total;
+    const max = arv - costs - num('target');
+    document.getElementById('totalCost').textContent = currency.format(total);
+    document.getElementById('projectedProfit').textContent = currency.format(profit);
+    document.getElementById('maxPurchase').textContent = currency.format(max);
+    const note = document.getElementById('calcNote');
+    if (max < 0) note.textContent = 'The current assumptions do not support a nonnegative purchase price at the entered target profit.';
+    else if (profit < num('target')) note.textContent = 'This sample scenario is below the entered target profit. Recheck price, scope, holding period, and resale evidence.';
+    else note.textContent = 'This sample scenario clears the entered target on paper. It still requires verified inputs, due diligence, and professional review.';
   }
 
-  document.getElementById("calculator").addEventListener("submit", event => {
-    event.preventDefault();
-    calculate();
-  });
-
+  document.getElementById('calcForm').addEventListener('submit', e => { e.preventDefault(); calculate(); });
   calculate();
 </script>
 </body>
