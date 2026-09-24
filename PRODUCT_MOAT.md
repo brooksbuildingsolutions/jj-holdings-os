@@ -2,30 +2,30 @@
 
 ## Product target
 
-JJ Holdings OS is not a general New Jersey foreclosure list. Its primary acquisition territory is **residential houses in Monmouth County and Ocean County, New Jersey**. Individual towns such as Point Pleasant Beach are test cases inside that territory, not the product boundary.
+JJ Holdings OS is not a general New Jersey foreclosure list. Its primary acquisition territory is residential houses in Monmouth County and Ocean County, New Jersey. Individual towns such as Point Pleasant Beach are test cases inside that territory, not the product boundary.
 
-The product goal is to convert fragmented public records into a defensible, executable acquisition file faster than a user working across generic national data platforms.
+Statewide NJ sources remain supporting enrichment only. The operator workflow should center Monmouth and Ocean first; statewide data should not outrank in-territory opportunities.
 
 ## Operator promise
 
 The operator should normally see one simple flow:
 
-**Opportunity queue → Promote + Analyze → Deal War Room → Underwrite → Act / Pass**
+Opportunity queue → Promote + Analyze → Deal War Room → Underwrite → Act / Pass
 
-Backend complexity should stay hidden unless evidence, conflicts, or missing data need review.
+Backend complexity should stay hidden unless evidence, conflicts, or missing data require review.
 
 ## Durable moat
 
-1. **County-first signal speed** — direct Monmouth/Ocean sheriff and public-notice monitoring rather than waiting for national aggregators.
-2. **Change intelligence** — detect what changed, not only what the current record says.
-3. **Property event timeline** — unify foreclosure events, source records, status changes, enrichment and material changes.
-4. **Source consensus** — important facts show VERIFIED / LIKELY / CONFLICT / MISSING based on independent sources.
-5. **Explainable Deal Radar** — timing, data confidence, economics, marketability, rehab confidence and title/due-diligence confidence are separate.
-6. **Smart comps** — same municipality first, then distance and physical similarity; rejected comps keep a reason.
-7. **Acquisition price ladder** — explicit ARV, rehab, carrying, financing, tax, insurance, sales-cost, contingency and target-profit assumptions.
-8. **BBS rehab intelligence** — Brooks Building Solutions scope and production data calibrate rehab ranges.
-9. **Live material pricing** — rehab scope lines can link to the current Lowe's observed-price book and retain source/freshness.
-10. **Outcome learning** — promoted, passed, acquired, rehabbed and sold deals become proprietary feedback data.
+1. County-first signal speed — direct Monmouth/Ocean sheriff and public-notice monitoring rather than waiting for national aggregators.
+2. Change intelligence — detect what changed, not only what the current record says.
+3. Property event timeline — unify foreclosure events, source records, status changes, enrichment, and material changes.
+4. Source consensus — important facts show VERIFIED / LIKELY / CONFLICT / MISSING based on independent sources.
+5. Explainable Deal Radar — timing, data confidence, economics, marketability, rehab confidence, and title/due-diligence confidence are separate.
+6. Smart comps — same municipality first, then distance and physical similarity; rejected comps keep a reason.
+7. Acquisition price ladder — explicit ARV, rehab, carrying, financing, tax, insurance, sales-cost, contingency, and target-profit assumptions.
+8. BBS rehab intelligence — Brooks Building Solutions scope and production data calibrate rehab ranges.
+9. Live material pricing — rehab scope lines can link to the current Lowe's observed-price book and retain source/freshness.
+10. Outcome learning — promoted, passed, acquired, rehabbed, and sold deals become proprietary feedback data.
 
 ## Primary data coverage
 
@@ -51,25 +51,37 @@ Backend complexity should stay hidden unless evidence, conflicts, or missing dat
 - NJDEP environmental data
 - FEMA flood data when parcel-level integration is completed
 
-## High-value county-clerk document classes
+## Product principles
 
-Research should prioritize records that can materially affect timing, title or economics, including lis pendens, mortgages and modifications, deeds, tax-sale certificates, municipal tax foreclosure records, writs/executions, satisfactions/releases and liens. Automated use must respect source terms, authentication and CAPTCHA/access controls. Final title conclusions require proper title work; public indexes are research evidence, not title insurance.
+- Preserve authenticated access, RLS, source polling, signal ingestion, property intelligence, and provenance.
+- Keep public-source signals, stewardship, and due-diligence context visible.
+- Do not add private homeowner PII to the client app or repository.
+- Do not silently resolve conflicts between official sources.
+- Keep the UI simple; add clarity where it reduces operator risk.
+- Score only what the data supports; never fabricate missing title, debt, owner, payoff, or contact information.
+- Do not broaden the product to all of New Jersey; Monmouth and Ocean are the primary territory, statewide sources are secondary support only.
 
 ## Deal War Room
 
 Each promoted property should organize information into:
 
-- Foreclosure / public-event timeline
-- Title and due diligence
+- What changed today
+- Why JJ flagged this
+- Next action
+- Decision header
+- Deal Radar
+- Missing information
+- What could kill this deal
+- Foreclosure timeline
+- Source consensus
 - Valuation and smart comps
 - Acquisition price ladder
 - BBS rehab
-- Capital
-- Exit
-- Tasks
-- Sources / evidence / freshness
+- Property facts
+- Risk / due diligence
+- Sources and provenance
 
-No fabricated payoff, debt, owner-contact or title information. Missing facts stay visibly missing.
+No fabricated payoff, debt, owner-contact, or title information. Missing facts stay visibly missing.
 
 ## Explainable Deal Radar
 
@@ -77,10 +89,11 @@ The overall operational-priority score is not a valuation or guarantee. It is co
 
 - Timing
 - Data confidence
-- Economics-data completeness
-- Marketability / comp quality
-- Rehab confidence
+- Economics
+- Marketability
+- BBS rehab confidence
 - Title / due-diligence confidence
+- Territory fit
 
 Also display:
 - Why JJ flagged this
@@ -89,6 +102,37 @@ Also display:
 - Next best action
 
 Properties outside Monmouth/Ocean should not outrank in-territory opportunities simply because they have more complete data.
+
+## Meaningful changes and command center
+
+The Command Center should answer: What changed today, what is best in Monmouth, what is best in Ocean, and what needs action.
+
+Only show meaningful operational changes such as:
+- new foreclosure signal
+- sheriff sale scheduled
+- sale date moved
+- reinstated
+- adjourned
+- cancelled
+- on hold
+- sold
+- new parcel match
+- important verified property-data change
+
+Suppress duplicate/noise formatting changes.
+
+## Source consensus
+
+For core facts such as address, municipality, block, lot, assessment, tax, and sale/event date, the app should display how many independent sources support the value.
+
+Status levels:
+
+- VERIFIED
+- LIKELY
+- CONFLICT
+- MISSING
+
+Conflicting primary-source facts must remain visible and unresolved rather than silently overwritten.
 
 ## Smart comps rules
 
@@ -109,7 +153,7 @@ Keep accepted comps and rejected candidates separate. A public-sale range is res
 
 Use explicit user-editable assumptions. The maximum acquisition price is derived from:
 
-**ARV − rehab − closing − financing − holding − taxes − insurance − sales costs − contingency − target profit**
+ARV − rehab − closing − financing − holding − taxes − insurance − sales costs − contingency − target profit
 
 The current backend exposes four scenario ceilings:
 - Exceptional economics: additional 10% ARV safety buffer
@@ -121,18 +165,21 @@ These are scenario labels, not instructions to buy.
 
 ## BBS rehab model
 
-Structured scopes should support demolition, cleanup, flooring, drywall, paint, kitchens, bathrooms, exterior, landscaping, roofing, electrical subcontracting, plumbing subcontracting, HVAC subcontracting, permits, disposal/dumpsters and contingency.
+Structured scopes should support demolition, cleanup, flooring, drywall, paint, kitchens, bathrooms, exterior, landscaping, roofing, electrical subcontracting, plumbing subcontracting, HVAC subcontracting, permits, disposal/dumpsters, and contingency.
 
 Where a scope line is linked to a material item, its current material component uses the latest observed Lowe's price. Labor and subcontract assumptions remain separate. Low / expected / heavy quantities are stored independently so ranges are not created from an arbitrary single multiplier.
 
-Over time, completed BBS projects should feed actual labor, material, disposal, subcontract and duration results back into calibration.
+Over time, completed BBS projects should feed actual labor, material, disposal, subcontract, and duration results back into calibration.
 
 ## Current live backend contract
+
+The active Phase 5 backend already exposes the core tables and views used by the app:
 
 - `territory_preferences`
 - `target_public_signals`
 - `property_event_timeline`
 - `meaningful_property_changes`
+- `property_intelligence`
 - `property_intelligence.marketability_score`
 - `property_intelligence.rehab_confidence_score`
 - `property_intelligence.title_confidence_score`
@@ -149,9 +196,42 @@ Over time, completed BBS projects should feed actual labor, material, disposal, 
 - `rehab_scope_costs`
 - `recompute_rehab_estimate(rehab_estimate_id)`
 - `acquisition_models`
+- `current_material_prices`
 - `deal_outcomes`
 - `enrich-property` v3 smart-comp enrichment
 
 ## Simplicity rule
 
-Do not create a separate main-navigation page for every capability. The Command Center should answer **what changed and what needs attention**, while the property record should answer **what happened, what is verified, what is missing, what the economics look like, and what to do next**.
+Do not create a separate main-navigation page for every capability. The Command Center should answer what changed and what needs attention, while the property record should answer what happened, what is verified, what is missing, what the economics look like, and what to do next.
+
+## Implementation strategy
+
+This branch should ship the first practical, additive version through the existing frontend and live data model.
+
+Safe v1 approach:
+- keep the existing working auth, RLS, source health, ingestion, and property-intelligence flows
+- add UI sections to the property detail page
+- derive timeline and summary views from existing `source_records`, `public_signals`, and `property_intelligence`
+- calculate scenario and radar values from current facts without new database migrations
+- keep all new logic transparent and source-grounded
+
+This is intentionally not a database rewrite or a new lead-gen product. It is a practical operating-system layer on top of the already-valid platform.
+
+## Phase 5 navigation and scope guardrails
+
+Main operator navigation should be simple and county-first:
+- Command Center
+- Opportunities
+- Properties
+
+Secondary/admin navigation:
+- Source Health
+- Source Registry
+
+Statewide NJ sources are supporting enrichment only. The user should not need to understand ingestion architecture to operate the system.
+
+No extra all-NJ leaderboard or venue-wide dashboard should outrank Monmouth/Ocean good-fit properties.
+
+## Testing
+
+The system must validate critical property flows using real data and real browser checks without inventing missing title, owner, debt, payoff, or contact information.
