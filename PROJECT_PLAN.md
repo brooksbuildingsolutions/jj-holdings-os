@@ -1,4 +1,4 @@
-﻿# Project Plan — Distressed Housing OS
+﻿# JJ Holdings OS — Project Plan
 
 ## Vision
 

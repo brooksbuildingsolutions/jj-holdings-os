@@ -1,4 +1,4 @@
-﻿# Distressed Housing OS
+﻿# JJ Holdings OS
 
 A transparent, homeowner-centered operating system for ethically acquiring, renovating, and reselling distressed residential properties in New Jersey.
 
