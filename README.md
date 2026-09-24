@@ -1,4 +1,4 @@
-﻿# JJ Holdings OS
+# JJ Holdings OS
 
 A transparent, homeowner-centered operating system for ethically acquiring, renovating, and reselling distressed residential properties in New Jersey.
 
@@ -16,7 +16,29 @@ This project is intended to support a fair alternative to opaque foreclosure and
 - Fair treatment of investors, contractors, buyers, and sellers
 - Compliance review before using any workflow in a live transaction
 
-## Planned Modules
+## Current product structure
+
+### Phase 1 prototype
+
+`dashboard/` contains the local command-center prototype with fictional/sample data.
+
+### Phase 2 secure app
+
+`app/` contains the authenticated Vite application and `supabase/schema.sql` contains the first database schema with Row Level Security.
+
+Phase 2 supports:
+- Property facts and parcel identifiers
+- Deal stages and next actions
+- Tasks
+- Public-record/source provenance
+- Underwriting data model
+- BBS / rehab project data model
+
+Private homeowner/contact information remains intentionally excluded until a later privacy/security review.
+
+See `PHASE_2_SETUP.md` for setup instructions.
+
+## Planned modules
 
 - Lead intake and consent tracking
 - Homeowner options and referral checklist
@@ -28,4 +50,4 @@ This project is intended to support a fair alternative to opaque foreclosure and
 
 ## Status
 
-Planning and documentation phase. This software is not legal, tax, lending, credit-repair, or foreclosure advice.
+Phase 2 secure-app foundation in development. This software is not legal, tax, lending, credit-repair, or foreclosure advice.
