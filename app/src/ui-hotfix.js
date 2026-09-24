@@ -4,6 +4,34 @@
 const findTextHeading = (text) => [...document.querySelectorAll('h3')]
   .find((heading) => heading.textContent.trim().toUpperCase() === text.toUpperCase())
 
+const injectReliabilityStyles = () => {
+  if (document.querySelector('[data-jj-reliability-styles]')) return
+  const style = document.createElement('style')
+  style.setAttribute('data-jj-reliability-styles', 'true')
+  style.textContent = `
+    .table-wrap table th:last-child,
+    .table-wrap table td:last-child {
+      position: sticky;
+      right: 0;
+      z-index: 2;
+      background: #0f1b2d;
+      box-shadow: -8px 0 10px rgba(0,0,0,.18);
+    }
+    .table-wrap table th:last-child { z-index: 3; }
+    [data-open-property], [data-promote-signal], [data-review-signal] { white-space: nowrap; }
+  `
+  document.head.appendChild(style)
+}
+
+const cleanBrokenObjectLabels = () => {
+  const changedHeading = findTextHeading('WHAT CHANGED TODAY')
+  const panel = changedHeading?.closest('.panel')
+  if (!panel) return
+  panel.querySelectorAll('td').forEach((cell) => {
+    if (cell.textContent.trim() === '[object Object]') cell.textContent = 'Updated — open property for details'
+  })
+}
+
 const injectQuickActions = () => {
   const detail = document.querySelector('.property-detail')
   if (!detail || detail.querySelector('[data-jj-quick-actions]')) return
@@ -24,9 +52,15 @@ const injectQuickActions = () => {
   if (sectionHead) sectionHead.insertAdjacentElement('afterend', bar)
 }
 
-const observer = new MutationObserver(injectQuickActions)
+const syncUiReliability = () => {
+  injectReliabilityStyles()
+  injectQuickActions()
+  cleanBrokenObjectLabels()
+}
+
+const observer = new MutationObserver(syncUiReliability)
 observer.observe(document.documentElement, { childList: true, subtree: true })
-injectQuickActions()
+syncUiReliability()
 
 document.addEventListener('click', (event) => {
   const openProperty = event.target.closest('[data-open-property]')
