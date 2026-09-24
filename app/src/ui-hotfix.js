@@ -287,7 +287,7 @@ document.addEventListener('click', (event) => {
 
   const underwrite = event.target.closest('[data-jj-underwrite]')
   if (underwrite) {
-    const heading = findTextHeading('Acquisition price ladder')
+    const heading = findTextHeading('UNDERWRITING ENGINE') || findTextHeading('Acquisition price ladder')
     heading?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     return
   }
