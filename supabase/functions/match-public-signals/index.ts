@@ -103,7 +103,7 @@ async function matchSignal(signal:Signal){
   const linked=await admin.from('public_signals').update({property_id:propertyId,block:clean(a.PCLBLOCK)||null,lot:clean(a.PCLLOT)||null,zip:clean(a.ZIP5||signal.zip)||null,municipality:clean(signal.municipality||a.MUN_NAME)||null}).eq('id',signal.id).eq('owner_user_id',signal.owner_user_id)
   if(linked.error) throw new Error(linked.error.message)
   if(created){
-    const intel=await admin.from('property_intelligence').insert({owner_user_id:signal.owner_user_id,property_id:propertyId,status:'Matched — analyze',territory_score:100,parcel_facts:parcelFacts(a,best.score),data_confidence:Math.min(100,best.score),next_best_action:'Promote + analyze this matched public signal to build comps, risk and underwriting.'})
+    const intel=await admin.from('property_intelligence').insert({owner_user_id:signal.owner_user_id,property_id:propertyId,status:'Partial',territory_score:100,parcel_facts:parcelFacts(a,best.score),data_confidence:Math.min(100,best.score),next_best_action:'Promote + analyze this matched public signal to build comps, risk and underwriting.'})
     if(intel.error) throw new Error(intel.error.message)
   }
   const existingSource=await admin.from('source_records').select('id').eq('owner_user_id',signal.owner_user_id).eq('property_id',propertyId).eq('source_url',PARCEL_SOURCE).limit(1).maybeSingle()
