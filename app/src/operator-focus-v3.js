@@ -200,11 +200,25 @@ function openProperty(propertyId) {
   }, 50)
 }
 
+function currentSignalStage(signal) {
+  if (signal.review_status === 'Ignored') return 'SUPPORTING'
+  if (signal.acquisition_stage === 'POST_FORECLOSURE') return 'POST_FORECLOSURE'
+  if (!signal.source_url) return 'SUPPORTING'
+  const status = String(signal.event_status || '').toLowerCase()
+  if (/cancel|withdraw|dismiss|on hold|bankrupt/.test(status)) return 'SUPPORTING'
+  if (signal.acquisition_stage === 'FIRST_OFFER') {
+    const dated = signal.source_published_at || signal.event_date
+    if (!dated || Date.now() - new Date(dated).getTime() > 90 * 86400000) return 'SUPPORTING'
+  }
+  if (signal.acquisition_stage === 'LATE_PRE_SALE' && (!signal.event_date || new Date(signal.event_date).getTime() < Date.now())) return 'SUPPORTING'
+  return signal.acquisition_stage
+}
+
 function currentStage(signals) {
   if (!signals.length) return 'SUPPORTING'
   // Current acquisition timing follows the furthest progressed verified public stage.
   // An old early signal does not stay "first offer" after the property reaches sheriff sale.
-  return [...signals].sort((a,b) => (STAGE[b.acquisition_stage]?.order || 0) - (STAGE[a.acquisition_stage]?.order || 0))[0]?.acquisition_stage || 'SUPPORTING'
+  return [...signals].sort((a,b) => (STAGE[currentSignalStage(b)]?.order || 0) - (STAGE[currentSignalStage(a)]?.order || 0))[0] && currentSignalStage([...signals].sort((a,b) => (STAGE[currentSignalStage(b)]?.order || 0) - (STAGE[currentSignalStage(a)]?.order || 0))[0]) || 'SUPPORTING'
 }
 
 function statusFor(property, maps, data) {
@@ -223,6 +237,7 @@ function statusFor(property, maps, data) {
   const contactStarted = /contact|outreach|offer|contract|underwrit|fund|capital|acquir|rehab|list|sold/i.test(dealStage)
   let next = deal?.next_action || intel?.next_best_action || 'Review the deal file.'
   if (!verified) next = 'Verify the parcel and property record.'
+  else if (!signals.some((signal) => currentSignalStage(signal) !== 'SUPPORTING')) next = 'Research only: verify a current official distress record before field visit or outreach.'
   else if (!contactStarted) next = 'Verify ownership and contact path, then move to underwriting.'
   else if (!rehabReady) next = 'Build the property-specific BBS rehab scope.'
   else if (!modeled) next = 'Complete acquisition underwriting.'
@@ -283,9 +298,9 @@ async function renderToday() {
   const data = await loadData()
   markLegacyCommandPanels(view)
 
-  const first = uniqueSignals(data.signals.filter((s) => isTarget(s.county) && s.acquisition_stage === 'FIRST_OFFER')).slice(0,3)
-  const late = uniqueSignals(data.signals.filter((s) => isTarget(s.county) && s.acquisition_stage === 'LATE_PRE_SALE')).slice(0,3)
-  const post = uniqueSignals(data.signals.filter((s) => isTarget(s.county) && s.acquisition_stage === 'POST_FORECLOSURE')).slice(0,3)
+  const first = uniqueSignals(data.signals.filter((s) => isTarget(s.county) && currentSignalStage(s) === 'FIRST_OFFER')).slice(0,3)
+  const late = uniqueSignals(data.signals.filter((s) => isTarget(s.county) && currentSignalStage(s) === 'LATE_PRE_SALE')).slice(0,3)
+  const post = uniqueSignals(data.signals.filter((s) => isTarget(s.county) && currentSignalStage(s) === 'POST_FORECLOSURE')).slice(0,3)
 
   const maps = { intel:oneBy(data.intelligence,'property_id'), deals:oneBy(data.deals,'property_id'), models:oneBy(data.models,'property_id'), rehab:oneBy(data.rehab,'property_id') }
   const statuses = data.properties.filter((p) => isTarget(p.county)).map((p) => statusFor(p,maps,data))
@@ -324,9 +339,9 @@ async function renderInbox() {
   const view = document.querySelector('#view')
   if (!view || view.querySelector('[data-jj-inbox-v3]')) return
   const data = await loadData()
-  const first = uniqueSignals(data.signals.filter((s) => isTarget(s.county) && s.acquisition_stage === 'FIRST_OFFER'))
-  const late = uniqueSignals(data.signals.filter((s) => isTarget(s.county) && s.acquisition_stage === 'LATE_PRE_SALE'))
-  const post = uniqueSignals(data.signals.filter((s) => isTarget(s.county) && s.acquisition_stage === 'POST_FORECLOSURE'))
+  const first = uniqueSignals(data.signals.filter((s) => isTarget(s.county) && currentSignalStage(s) === 'FIRST_OFFER'))
+  const late = uniqueSignals(data.signals.filter((s) => isTarget(s.county) && currentSignalStage(s) === 'LATE_PRE_SALE'))
+  const post = uniqueSignals(data.signals.filter((s) => isTarget(s.county) && currentSignalStage(s) === 'POST_FORECLOSURE'))
 
   const existing = view.querySelector(':scope > .panel')
   if (existing) existing.classList.add('jj-legacy-acquisition')
@@ -358,7 +373,7 @@ async function renderDealSummary() {
       ? 'Late-stage: this property is already in sheriff/auction-stage exposure. It may still be actionable, but JJ must not present it as a first-mover lead.'
       : s.stage === 'POST_FORECLOSURE'
         ? 'Post-foreclosure: route toward REO/BBS renovation or disposition rather than owner acquisition.'
-        : 'Supporting record only: do not rank this above a verified early-stage acquisition signal.'
+        : 'Research only: no current verified acquisition signal is linked. Do not make a field visit or outreach based on parcel facts or a score.'
 
   const panel = document.createElement('section')
   panel.className = 'panel jj-deal-summary'
