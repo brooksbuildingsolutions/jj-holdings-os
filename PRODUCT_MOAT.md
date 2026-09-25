@@ -1,17 +1,57 @@
-# JJ Holdings OS — Product Moat and Phase 4 Direction
+# JJ Holdings OS — Ocean + Monmouth Acquisition Moat
 
-## Product goal
+## Product target
 
-JJ Holdings OS should operate as a New Jersey distressed-property acquisition system, not a generic lead-list website. The product moat is not “more leads,” it is better operating intelligence on each property: timeliness, provenance, source consensus, realistic underwriting, and transparent deal discipline.
+JJ Holdings OS is not a general New Jersey foreclosure list. Its primary acquisition territory is residential houses in Monmouth County and Ocean County, New Jersey. Individual towns such as Point Pleasant Beach are test cases inside that territory, not the product boundary.
 
-The mission is to help the operator answer four questions reliably:
+Statewide NJ sources remain supporting enrichment only. The operator workflow should center Monmouth and Ocean first; statewide data should not outrank in-territory opportunities.
 
-1. Is this property real, current, and worth underwrite?
-2. What changed since the last successful check?
-3. Why is this deal attractive or risky?
-4. What is the right acquisition range based on explicit assumptions?
+## Operator promise
 
-## Core product principles
+The operator should normally see one simple flow:
+
+Opportunity queue → Promote + Analyze → Deal War Room → Underwrite → Act / Pass
+
+Backend complexity should stay hidden unless evidence, conflicts, or missing data require review.
+
+## Durable moat
+
+1. County-first signal speed — direct Monmouth/Ocean sheriff and public-notice monitoring rather than waiting for national aggregators.
+2. Change intelligence — detect what changed, not only what the current record says.
+3. Property event timeline — unify foreclosure events, source records, status changes, enrichment, and material changes.
+4. Source consensus — important facts show VERIFIED / LIKELY / CONFLICT / MISSING based on independent sources.
+5. Explainable Deal Radar — timing, data confidence, economics, marketability, rehab confidence, and title/due-diligence confidence are separate.
+6. Smart comps — same municipality first, then distance and physical similarity; rejected comps keep a reason.
+7. Acquisition price ladder — explicit ARV, rehab, carrying, financing, tax, insurance, sales-cost, contingency, and target-profit assumptions.
+8. BBS rehab intelligence — Brooks Building Solutions scope and production data calibrate rehab ranges.
+9. Live material pricing — rehab scope lines can link to the current Lowe's observed-price book and retain source/freshness.
+10. Outcome learning — promoted, passed, acquired, rehabbed, and sold deals become proprietary feedback data.
+
+## Primary data coverage
+
+### Monmouth County
+- Monmouth Sheriff foreclosure sales / CivilView
+- Monmouth County public notices
+- Monmouth County Clerk OPRS land records
+- Monmouth consolidated property / tax-board records
+- NJ Courts foreclosure case research where authorized
+- NJGIN / MOD-IV parcel data
+- NJ Treasury SR1A sales data
+- NJDEP environmental data
+- FEMA flood data when parcel-level integration is completed
+
+### Ocean County
+- Ocean Sheriff foreclosures
+- Ocean County public notices
+- Ocean County Clerk land records
+- Ocean County Tax Board property and SR1A sales searches
+- NJ Courts foreclosure case research where authorized
+- NJGIN / MOD-IV parcel data
+- NJ Treasury SR1A sales data
+- NJDEP environmental data
+- FEMA flood data when parcel-level integration is completed
+
+## Product principles
 
 - Preserve authenticated access, RLS, source polling, signal ingestion, property intelligence, and provenance.
 - Keep public-source signals, stewardship, and due-diligence context visible.
@@ -19,85 +59,71 @@ The mission is to help the operator answer four questions reliably:
 - Do not silently resolve conflicts between official sources.
 - Keep the UI simple; add clarity where it reduces operator risk.
 - Score only what the data supports; never fabricate missing title, debt, owner, payoff, or contact information.
+- Do not broaden the product to all of New Jersey; Monmouth and Ocean are the primary territory, statewide sources are secondary support only.
 
-## Architecture fit for the current Phase 4 branch
+## Deal War Room
 
-The current branch already has the right foundation:
+Each promoted property should organize information into:
 
-- authenticated app shell
-- public-source feed health checks
-- live signal ingestion
-- property intelligence records
-- source provenance records
-- enrichment refresh workflow
-- no broad frontend rewrite required
-
-These features should remain intact. The new product direction should be layered on top of them with additive UI and derived calculations, not a reset of the data model or user flows.
-
-## Product modules
-
-### A. Property event timeline
-
-Each property should maintain a chronological record of material moments:
-
-- public signal detections
-- source record refreshes
-- foreclosure and sheriff-sale events
-- status changes
-- enrichment refreshes
-- material changes
-
-Each event should carry:
-
-- source
-- source URL
-- observed timestamp
-- effective date
-- confidence
-- previous value
-- current value
-
-This is a low-risk first implementation using the existing `source_records`, `public_signals`, and `property_intelligence` state instead of a new migration-heavy event table.
-
-### B. What changed
-
-The Command Center should surface only material changes since the last successful check, not every re-check.
-
-Examples of meaningful changes:
-
-- newly detected foreclosure
-- auction scheduled or rescheduled
-- cancelled/postponed/sold status
-- official record added or refreshed
-- parcel verification changed
-- material valuation update or property-data change
-
-This should suppress duplicate noise, formatting-only changes, and ephemeral status churn.
-
-### C. Explainable deal radar
-
-The single opaque opportunity score is replaced with a visible reasoning panel:
-
-- timing
-- data confidence
-- economics
-- marketability
-- rehab confidence
-- title/due-diligence confidence
-
-The overall score remains useful as a summary but must be supported with visible rationale.
-
-Add:
-
+- What changed today
 - Why JJ flagged this
-- What could kill this deal
+- Next action
+- Decision header
+- Deal Radar
 - Missing information
+- What could kill this deal
+- Foreclosure timeline
+- Source consensus
+- Valuation and smart comps
+- Acquisition price ladder
+- BBS rehab
+- Property facts
+- Risk / due diligence
+- Sources and provenance
 
-Missing information is never assumed or fabricated.
+No fabricated payoff, debt, owner-contact, or title information. Missing facts stay visibly missing.
 
-### D. Source consensus
+## Explainable Deal Radar
 
-For core facts such as address, municipality, block, lot, sale date, assessment, and taxes, the app should display how many independent sources support the value.
+The overall operational-priority score is not a valuation or guarantee. It is composed from visible components:
+
+- Timing
+- Data confidence
+- Economics
+- Marketability
+- BBS rehab confidence
+- Title / due-diligence confidence
+- Territory fit
+
+Also display:
+- Why JJ flagged this
+- What could kill the deal
+- Missing information
+- Next best action
+
+Properties outside Monmouth/Ocean should not outrank in-territory opportunities simply because they have more complete data.
+
+## Meaningful changes and command center
+
+The Command Center should answer: What changed today, what is best in Monmouth, what is best in Ocean, and what needs action.
+
+Only show meaningful operational changes such as:
+- new foreclosure signal
+- sheriff sale scheduled
+- sale date moved
+- reinstated
+- adjourned
+- cancelled
+- on hold
+- sold
+- new parcel match
+- important verified property-data change
+
+Suppress duplicate/noise formatting changes.
+
+## Source consensus
+
+For core facts such as address, municipality, block, lot, assessment, tax, and sale/event date, the app should display how many independent sources support the value.
 
 Status levels:
 
@@ -108,136 +134,104 @@ Status levels:
 
 Conflicting primary-source facts must remain visible and unresolved rather than silently overwritten.
 
-### E. Smart comps V1
+## Smart comps rules
 
-Public-sale comps must be ranked by evidence instead of treated as generic nearby sales.
+Do not treat every nearby sale as a comp. Rank using available public facts in this order:
 
-Ranking order:
+1. Same municipality
+2. Distance
+3. Property class / use
+4. Building description / type
+5. Year built
+6. Lot size / acreage
+7. Sale recency
+8. Usability indicators when reliably understood
 
-1. same municipality
-2. distance
-3. property class/type
-4. building characteristics
-5. lot size
-6. year built
-7. sale recency
-8. arms-length indicators when available
+Keep accepted comps and rejected candidates separate. A public-sale range is research context, not an appraisal or automatically adjusted ARV.
 
-The app should label:
+## Acquisition ladder
 
-- candidate sales
-- accepted comps
-- rejected comps and reason
-- estimated range
-- comp confidence
+Use explicit user-editable assumptions. The maximum acquisition price is derived from:
 
-### F. Acquisition price ladder
+ARV − rehab − closing − financing − holding − taxes − insurance − sales costs − contingency − target profit
 
-The system should show scenarios based on explicit assumptions instead of a single buy/no-buy output.
+The current backend exposes four scenario ceilings:
+- Exceptional economics: additional 10% ARV safety buffer
+- Strong economics: additional 5% ARV safety buffer
+- Acceptable economics: meets explicit target-profit assumptions
+- Thin economics: 5% ARV above the acceptable ceiling
 
-Scenarios:
+These are scenario labels, not instructions to buy.
 
-- Exceptional economics
-- Strong economics
-- Acceptable economics
-- Thin economics
+## BBS rehab model
 
-The labels are economic scenario categories, not legal or financial advice.
+Structured scopes should support demolition, cleanup, flooring, drywall, paint, kitchens, bathrooms, exterior, landscaping, roofing, electrical subcontracting, plumbing subcontracting, HVAC subcontracting, permits, disposal/dumpsters, and contingency.
 
-### G. BBS rehab placeholder
+Where a scope line is linked to a material item, its current material component uses the latest observed Lowe's price. Labor and subcontract assumptions remain separate. Low / expected / heavy quantities are stored independently so ranges are not created from an arbitrary single multiplier.
 
-Brooks Building Solutions rehab entry should be represented as a structured placeholder so future actual job-cost history can calibrate assumptions.
+Over time, completed BBS projects should feed actual labor, material, disposal, subcontract, and duration results back into calibration.
 
-Sections should include:
+## Current live backend contract
 
-- demolition
-- cleanup
-- flooring
-- drywall
-- paint
-- kitchen
-- bathrooms
-- exterior
-- landscaping
-- roofing
-- electrical subcontract
-- plumbing subcontract
-- HVAC subcontract
-- permits
-- dumpster/disposal
-- contingency
+The active Phase 5 backend already exposes the core tables and views used by the app:
 
-The first version calculates low / expected / heavy rehab scenarios without pretending to be a complete estimator.
+- `territory_preferences`
+- `target_public_signals`
+- `property_event_timeline`
+- `meaningful_property_changes`
+- `property_intelligence`
+- `property_intelligence.marketability_score`
+- `property_intelligence.rehab_confidence_score`
+- `property_intelligence.title_confidence_score`
+- `property_intelligence.territory_score`
+- `property_intelligence.missing_information`
+- `property_intelligence.kill_factors`
+- `property_intelligence.source_consensus`
+- `property_intelligence.comp_analysis`
+- `property_intelligence.freshness`
+- `refresh_property_consensus(property_id)`
+- `calculate_acquisition_ladder(...)`
+- `rehab_estimates`
+- `rehab_scope_items`
+- `rehab_scope_costs`
+- `recompute_rehab_estimate(rehab_estimate_id)`
+- `acquisition_models`
+- `current_material_prices`
+- `deal_outcomes`
+- `enrich-property` v3 smart-comp enrichment
 
-### H. Deal war room
+## Simplicity rule
 
-The property detail page should organize information into operational buckets:
+Do not create a separate main-navigation page for every capability. The Command Center should answer what changed and what needs attention, while the property record should answer what happened, what is verified, what is missing, what the economics look like, and what to do next.
 
-- Foreclosure
-- Title / due diligence
-- Valuation
-- Acquisition
-- Rehab
-- Capital
-- Exit
-- Tasks
-- Sources
-
-Provenance must remain visible and easy to follow.
-
-### I. Freshness
-
-Every externally sourced fact should be able to display:
-
-- source
-- retrieved at
-- last verified
-- stale/current state
-
-This is an operational requirement for managing stale public-record risk.
-
-### J. Testing
-
-The system must validate critical property flows using real data and real browser checks without inventing missing title, owner, debt, payoff, or contact information.
-
-## Implementation strategy for this branch
+## Implementation strategy
 
 This branch should ship the first practical, additive version through the existing frontend and live data model.
 
 Safe v1 approach:
-
-- keep the existing working auth, RLS, source health, ingestion, and property intelligence flows
-- add extra UI sections to the property detail page
+- keep the existing working auth, RLS, source health, ingestion, and property-intelligence flows
+- add UI sections to the property detail page
 - derive timeline and summary views from existing `source_records`, `public_signals`, and `property_intelligence`
-- calculate scenario/radar values from current facts without new database migrations
+- calculate scenario and radar values from current facts without new database migrations
 - keep all new logic transparent and source-grounded
 
-This is intentionally not a database rewrite or a new lead-gen product. It is a practical operating-system layer on top of the already-valid Phase 4 platform.
+This is intentionally not a database rewrite or a new lead-gen product. It is a practical operating-system layer on top of the already-valid platform.
 
-## Future migration plan
+## Phase 5 navigation and scope guardrails
 
-If product scope advances beyond this branch, the next migration should add explicit tables for:
+Main operator navigation should be simple and county-first:
+- Command Center
+- Opportunities
+- Properties
 
-- `property_event_log`
-- `property_change_log`
-- `scenario_assumptions`
-- `price_ladder_scenarios`
-- `rehab_estimate_lines`
-- `comp_evidence`
-- `source_consensus_facts`
+Secondary/admin navigation:
+- Source Health
+- Source Registry
 
-These tables can be added later without disturbing the current live app and authenticated data model.
+Statewide NJ sources are supporting enrichment only. The user should not need to understand ingestion architecture to operate the system.
 
-## Product moat summary
+No extra all-NJ leaderboard or venue-wide dashboard should outrank Monmouth/Ocean good-fit properties.
 
-JJ Holdings OS becomes defensible when it demonstrates better operational insight than generic distressed-data marketplaces:
+## Testing
 
-- live source provenance
-- verified public-record intelligence
-- timely change detection
-- transparent deal reasoning
-- disciplined underwriting assumptions
-- rehab projection structure
-- clear operator workflow without PII abuse
-
-The moat is not volume; it is evidence, discipline, and judgment.
+The system must validate critical property flows using real data and real browser checks without inventing missing title, owner, debt, payoff, or contact information.

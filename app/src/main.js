@@ -12,6 +12,10 @@ const state = {
   signals: [],
   feeds: [],
   intelligence: [],
+  meaningfulChanges: [],
+  acquisitionModels: [],
+  rehabEstimates: [],
+  territoryPreferences: [],
   activeView: 'command',
   selectedPropertyId: null,
   isRefreshing: false,
@@ -45,6 +49,8 @@ const daysUntil = (value) => {
 }
 
 const getPropertyIntelligence = (propertyId) => state.intelligence.find((entry) => entry.property_id === propertyId) || null
+
+const isTargetCounty = (county = '') => ['MONMOUTH', 'OCEAN'].includes(String(county || '').trim().toUpperCase())
 
 const nestedValue = (object, path, fallback = '—') => {
   if (!object || typeof object !== 'object') return fallback
@@ -472,38 +478,78 @@ function signalRows(signals, limit = 12) {
 }
 
 function commandView() {
-  const urgent = [...state.signals]
-    .filter((signal) => signal.review_status !== 'Ignored')
-    .sort((a, b) => signalUrgency(a) - signalUrgency(b) || new Date(a.event_date || '2999-01-01') - new Date(b.event_date || '2999-01-01'))
-
-  const upcomingTasks = [...state.tasks]
-    .filter((task) => task.status !== 'Done')
-    .sort((a, b) => new Date(a.due_at || '2999-01-01') - new Date(b.due_at || '2999-01-01'))
+  const changes = [...(state.meaningfulChanges || [])]
+    .filter((change) => change && (isTargetCounty(change.county) || isTargetCounty(change.county_name) || !change.county || !change.county_name))
+    .sort((a, b) => new Date(b.observed_at || b.detected_at || 0) - new Date(a.observed_at || a.detected_at || 0))
     .slice(0, 6)
 
+  const monmouthProperties = [...state.properties]
+    .filter((property) => isTargetCounty(property.county) && property.county?.toUpperCase() === 'MONMOUTH')
+    .sort((a, b) => (Number(getPropertyIntelligence(b.id)?.opportunity_score || 0)) - (Number(getPropertyIntelligence(a.id)?.opportunity_score || 0)))
+    .slice(0, 5)
+
+  const oceanProperties = [...state.properties]
+    .filter((property) => isTargetCounty(property.county) && property.county?.toUpperCase() === 'OCEAN')
+    .sort((a, b) => (Number(getPropertyIntelligence(b.id)?.opportunity_score || 0)) - (Number(getPropertyIntelligence(a.id)?.opportunity_score || 0)))
+    .slice(0, 5)
+
+  const needsAction = [...state.signals]
+    .filter((signal) => isTargetCounty(signal.county) && signal.review_status !== 'Ignored')
+    .sort((a, b) => signalUrgency(a) - signalUrgency(b) || new Date(a.event_date || '2999-01-01') - new Date(b.event_date || '2999-01-01'))
+    .slice(0, 6)
+
+  const renderChangeRow = (change) => `<tr>
+    <td>${escapeHtml(change.address_line1 || change.property_address || '—')}</td>
+    <td>${escapeHtml(change.county || change.county_name || '—')}</td>
+    <td>${escapeHtml(change.change_type || change.event_type || change.signal_type || 'Property change')}</td>
+    <td>${escapeHtml(change.previous_value || '—')}</td>
+    <td>${escapeHtml(change.current_value || '—')}</td>
+    <td>${fmtDate(change.effective_at || change.event_date)}</td>
+    <td>${fmtDateTime(change.observed_at || change.detected_at || change.first_seen_at)}</td>
+    <td>${escapeHtml(change.source_name || change.source_org || change.source_url || '—')}</td>
+    <td><button class="secondary mini" data-open-property="${escapeHtml(change.property_id || '')}">Open Property</button></td>
+  </tr>`
+
+  const renderOpportunityRow = (property) => `<tr>
+    <td>${escapeHtml(property.address_line1 || '—')}</td>
+    <td>${escapeHtml(property.county || '—')}</td>
+    <td>${Number(getPropertyIntelligence(property.id)?.opportunity_score || 0)}</td>
+    <td>${escapeHtml(getPropertyIntelligence(property.id)?.next_best_action || 'Review property facts')}</td>
+    <td><button class="secondary mini" data-open-property="${property.id}">Open</button></td>
+  </tr>`
+
   return `
-    ${metricCards()}
     <section class="panel">
       <div class="section-head">
-        <div><h3>Public-data opportunity queue</h3><p class="sub">New and time-sensitive public records appear here automatically. Verify material facts before acting.</p></div>
-        <button class="secondary" data-view-jump="signals">Open all signals</button>
+        <div><h3>WHAT CHANGED TODAY</h3><p class="sub">Meaningful Monmouth/Ocean updates only. Duplicate formatting and noisy churn stay hidden.</p></div>
       </div>
-      ${urgent.length ? `<div class="table-wrap"><table><thead><tr><th>Property / signal</th><th>Type</th><th>Event</th><th>Status</th><th>Review</th><th>Action</th></tr></thead><tbody>${signalRows(urgent, 10)}</tbody></table></div>` : '<div class="empty">No signals yet.</div>'}
+      ${changes.length ? `<div class="table-wrap"><table><thead><tr><th>Address</th><th>County</th><th>What changed</th><th>Previous value</th><th>Current value</th><th>Effective</th><th>Detected</th><th>Official source</th><th></th></tr></thead><tbody>${changes.map(renderChangeRow).join('')}</tbody></table></div>` : '<div class="empty">No meaningful changes detected in the target territory.</div>'}
     </section>
-    <div class="grid-2">
+
+    <div class="grid-3" style="margin-top: 18px;">
       <section class="panel">
-        <h3>Acquisition pipeline</h3>
-        <p class="sub">Promoted opportunities and active research.</p>
-        ${state.deals.length ? `<div class="table-wrap"><table><thead><tr><th>Property</th><th>Stage</th><th>Next action</th><th>Deadline</th></tr></thead><tbody>${state.deals.slice(0, 8).map((deal) => {
-          const property = state.properties.find((item) => item.id === deal.property_id)
-          return `<tr><td>${escapeHtml(propertyLabel(property))}</td><td><span class="pill">${escapeHtml(deal.stage)}</span></td><td>${escapeHtml(deal.next_action || '—')}</td><td>${fmtDate(deal.deadline)}</td></tr>`
-        }).join('')}</tbody></table></div>` : '<div class="empty">No active deals yet.</div>'}
+        <h3>BEST MONMOUTH OPPORTUNITIES</h3>
+        ${monmouthProperties.length ? `<div class="table-wrap"><table><thead><tr><th>Address</th><th>County</th><th>Score</th><th>Next action</th><th></th></tr></thead><tbody>${monmouthProperties.map(renderOpportunityRow).join('')}</tbody></table></div>` : '<div class="empty">No Monmouth properties in the current queue.</div>'}
       </section>
       <section class="panel">
-        <h3>Priority tasks</h3><p class="sub">Operational work due next.</p>
-        ${upcomingTasks.length ? `<div class="table-wrap"><table><thead><tr><th>Task</th><th>Priority</th><th>Due</th></tr></thead><tbody>${upcomingTasks.map((task) => `<tr><td>${escapeHtml(task.title)}</td><td><span class="pill ${task.priority === 'High' ? 'warn' : ''}">${escapeHtml(task.priority)}</span></td><td>${fmtDate(task.due_at)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No open tasks.</div>'}
+        <h3>BEST OCEAN OPPORTUNITIES</h3>
+        ${oceanProperties.length ? `<div class="table-wrap"><table><thead><tr><th>Address</th><th>County</th><th>Score</th><th>Next action</th><th></th></tr></thead><tbody>${oceanProperties.map(renderOpportunityRow).join('')}</tbody></table></div>` : '<div class="empty">No Ocean properties in the current queue.</div>'}
+      </section>
+      <section class="panel">
+        <h3>NEEDS ACTION</h3>
+        ${needsAction.length ? `<div class="table-wrap"><table><thead><tr><th>Property / signal</th><th>Event</th><th>Review</th><th>Action</th></tr></thead><tbody>${signalRows(needsAction, needsAction.length)}</tbody></table></div>` : '<div class="empty">No target-county follow-up items need action.</div>'}
       </section>
     </div>`
+}
+
+function opportunitiesView() {
+  const targetSignals = [...state.signals].filter((signal) => isTargetCounty(signal.county)).sort((a, b) => signalUrgency(a) - signalUrgency(b) || new Date(a.event_date || '2999-01-01') - new Date(b.event_date || '2999-01-01'))
+  return `<section class="panel">
+    <div class="section-head">
+      <div><h3>Target-county opportunities</h3><p class="sub">Primary territory: Monmouth and Ocean. Statewide sources stay as support only.</p></div>
+    </div>
+    <div class="table-wrap"><table><thead><tr><th>Property / signal</th><th>County</th><th>Type</th><th>Event</th><th>Review</th><th>Action</th></tr></thead><tbody>${signalRows(targetSignals, 200)}</tbody></table></div>
+  </section>`
 }
 
 function signalsView() {
@@ -610,8 +656,9 @@ function propertyDetailView(property) {
     { label: 'Data confidence', value: Number.isFinite(dataConfidence) ? dataConfidence : 0 },
     { label: 'Economics', value: Number.isFinite(economicsScore) ? economicsScore : 0 },
     { label: 'Marketability', value: Number(intelligence?.marketability_score ?? 0) },
-    { label: 'Rehab confidence', value: Number(intelligence?.rehab_confidence ?? 0) },
-    { label: 'Title / DD confidence', value: Number(intelligence?.title_confidence ?? 0) },
+    { label: 'BBS rehab confidence', value: Number(intelligence?.rehab_confidence_score ?? intelligence?.rehab_confidence ?? 0) },
+    { label: 'Title / due-diligence confidence', value: Number(intelligence?.title_confidence_score ?? intelligence?.title_confidence ?? 0) },
+    { label: 'Territory fit', value: Number(intelligence?.territory_score ?? (isTargetCounty(property.county) ? 100 : 10)) },
   ]
 
   const contaminatedSitesCount = Array.isArray(intelligence?.environment_facts?.known_contaminated_sites)
@@ -672,6 +719,17 @@ function propertyDetailView(property) {
 
       <div class="grid-2" style="margin-top: 18px;">
         <section class="panel">
+          <h3>DECISION HEADER</h3>
+          <p><strong>Address:</strong> ${escapeHtml(property.address_line1 || '—')}<br>
+            <strong>County:</strong> ${escapeHtml(property.county || '—')}<br>
+            <strong>Residential / property type:</strong> ${escapeHtml(property.property_type || property.qualifier || 'Residential home')}<br>
+            <strong>Overall Deal Radar:</strong> ${escapeHtml(Number.isFinite(opportunityScore) ? String(opportunityScore) : '—')}<br>
+            <strong>Verification state:</strong> ${escapeHtml(property.verification_status || 'Unverified')}<br>
+            <strong>Last intelligence refresh:</strong> ${fmtDateTime(intelligence?.updated_at || intelligence?.created_at || property.created_at)}
+          </p>
+          <button class="primary" id="refresh-intelligence" data-property-id="${property.id}">${state.isRefreshing ? 'Analyzing…' : 'Refresh intelligence'}</button>
+        </section>
+        <section class="panel">
           <h3>Explainable deal radar</h3>
           <div class="table-wrap">
             <table>
@@ -682,6 +740,29 @@ function propertyDetailView(property) {
           <p style="margin-top: 12px;"><strong>Why JJ flagged this</strong><br>${escapeHtml(intelligence?.why_now || 'The current data supports a timing opportunity with source-backed public record and parcel facts.')}</p>
           <p><strong>What could kill this deal</strong><br>${escapeHtml(riskContext.riskFlags.length ? riskContext.riskFlags.join(', ') : 'Title, lien, environmental, or market timing risk remains unresolved until verified.')}</p>
           <p><strong>Missing information</strong><br>${escapeHtml(intelligence?.missing_information || 'Title, payoff, and final repair scope remain unverified and should be confirmed before any offer.')}</p>
+        </section>
+      </div>
+
+      <div class="grid-2" style="margin-top: 18px;">
+        <section class="panel">
+          <h3>WHY JJ FLAGGED THIS</h3>
+          <p>${escapeHtml(intelligence?.why_now || intelligence?.summary || 'No why-now summary yet. Refresh intelligence when the property record is ready.')}</p>
+        </section>
+        <section class="panel">
+          <h3>NEXT ACTION</h3>
+          <p>${escapeHtml(intelligence?.next_best_action || intelligence?.next_action || dealNextAction(property.id) || 'Open the property and verify facts before an offer.')}</p>
+        </section>
+      </div>
+
+      <div class="grid-2" style="margin-top: 18px;">
+        <section class="panel">
+          <h3>DEAL RADAR</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Factor</th><th>Value</th></tr></thead>
+              <tbody>${dealRadar.map((item) => `<tr><td>${escapeHtml(item.label)}</td><td>${escapeHtml(String(item.value))}</td></tr>`).join('')}</tbody>
+            </table>
+          </div>
         </section>
         <section class="panel">
           <h3>Source consensus</h3>
@@ -828,6 +909,7 @@ function sourcesView() {
 }
 
 function currentView() {
+  if (state.activeView === 'opportunities') return opportunitiesView()
   if (state.activeView === 'signals') return signalsView()
   if (state.activeView === 'feeds') return feedsView()
   if (state.activeView === 'properties') return propertiesView()
@@ -837,7 +919,7 @@ function currentView() {
 }
 
 function viewTitle() {
-  return ({ command: 'Command center', signals: 'Public signals', feeds: 'Source health', properties: 'Property intelligence', tasks: 'Tasks', sources: 'Source registry' })[state.activeView]
+  return ({ command: 'Command center', opportunities: 'Opportunities', signals: 'Public signals', feeds: 'Source health', properties: 'Property intelligence', tasks: 'Tasks', sources: 'Source registry' })[state.activeView]
 }
 
 function renderApp() {
@@ -846,14 +928,14 @@ function renderApp() {
       <aside class="sidebar">
         <div class="brand"><div class="eyebrow">PRIVATE ACQUISITION WORKSPACE</div><h1>JJ Holdings OS</h1><p>Research → Underwrite → Acquire → Renovate → Resell</p></div>
         <nav class="nav">
-          <button data-view="command" class="${state.activeView === 'command' ? 'active' : ''}">Command center</button>
-          <button data-view="signals" class="${state.activeView === 'signals' ? 'active' : ''}">Public signals <span class="nav-count">${state.signals.filter((s) => s.review_status === 'New').length}</span></button>
-          <button data-view="feeds" class="${state.activeView === 'feeds' ? 'active' : ''}">Source health</button>
-          <button data-view="properties" class="${state.activeView === 'properties' ? 'active' : ''}">Property intelligence</button>
-          <button data-view="tasks" class="${state.activeView === 'tasks' ? 'active' : ''}">Tasks</button>
-          <button data-view="sources" class="${state.activeView === 'sources' ? 'active' : ''}">Source registry</button>
+          <button data-view="command" class="${state.activeView === 'command' ? 'active' : ''}">Command Center</button>
+          <button data-view="opportunities" class="${state.activeView === 'opportunities' ? 'active' : ''}">Opportunities</button>
+          <button data-view="properties" class="${state.activeView === 'properties' ? 'active' : ''}">Properties</button>
+          <div class="nav-label">Secondary</div>
+          <button data-view="feeds" class="${state.activeView === 'feeds' ? 'active' : ''}">Source Health</button>
+          <button data-view="sources" class="${state.activeView === 'sources' ? 'active' : ''}">Source Registry</button>
         </nav>
-        <div class="sidebar-note"><strong>Live data:</strong> stable official public feeds are checked automatically. Sources requiring authentication, CAPTCHA, or operator judgment are never bypassed.</div>
+        <div class="sidebar-note"><strong>Primary territory:</strong> Monmouth + Ocean residential houses. Statewide sources support enrichment only.</div>
       </aside>
       <main class="main">
         <header class="topbar"><div><h2>${viewTitle()}</h2><p>Authenticated workspace · live Supabase data</p></div><div class="actions"><span class="badge">${escapeHtml(state.session?.user?.email || 'Authenticated')}</span><button id="refresh" class="secondary">Refresh</button><button id="signout" class="secondary danger">Sign out</button></div></header>
@@ -1001,18 +1083,31 @@ async function promoteSignal(id) {
   }
 }
 
+const querySafe = async (queryBuilder) => {
+  try {
+    const result = await queryBuilder()
+    return { data: result?.data || [], error: result?.error || null }
+  } catch (error) {
+    return { data: [], error }
+  }
+}
+
 async function loadData() {
   if (!state.session) return
-  const [propertiesResult, dealsResult, tasksResult, sourcesResult, signalsResult, feedsResult, intelligenceResult] = await Promise.all([
-    supabase.from('properties').select('id,address_line1,municipality,county,state,zip,block,lot,qualifier,verification_status,created_at').order('created_at', { ascending: false }),
-    supabase.from('deals').select('id,property_id,lead_source,stage,status,next_action,deadline,created_at').order('created_at', { ascending: false }),
-    supabase.from('tasks').select('id,deal_id,title,priority,status,due_at,created_at').order('created_at', { ascending: false }),
-    supabase.from('source_records').select('id,property_id,source_type,source_org,source_url,verification_status,retrieved_at').order('retrieved_at', { ascending: false }).limit(100),
-    supabase.from('public_signals').select('id,source_feed_id,external_id,signal_type,property_id,address_line1,municipality,county,state,zip,block,lot,case_number,sheriff_number,event_status,event_date,source_url,first_seen_at,last_seen_at,facts,review_status,material_change').order('first_seen_at', { ascending: false }).limit(1000),
-    supabase.from('source_feeds').select('id,slug,display_name,jurisdiction,source_type,source_url,automation_mode,poll_minutes,last_checked_at,last_success_at,last_error,metadata').order('display_name'),
-    supabase.from('property_intelligence').select('*').order('updated_at', { ascending: false }),
+  const [propertiesResult, dealsResult, tasksResult, sourcesResult, signalsResult, feedsResult, intelligenceResult, meaningfulChangesResult, acquisitionModelsResult, rehabEstimatesResult, territoryPreferencesResult] = await Promise.all([
+    querySafe(() => supabase.from('properties').select('id,address_line1,municipality,county,state,zip,block,lot,qualifier,property_type,verification_status,created_at').order('created_at', { ascending: false })),
+    querySafe(() => supabase.from('deals').select('id,property_id,lead_source,stage,status,next_action,deadline,created_at').order('created_at', { ascending: false })),
+    querySafe(() => supabase.from('tasks').select('id,deal_id,title,priority,status,due_at,created_at').order('created_at', { ascending: false })),
+    querySafe(() => supabase.from('source_records').select('id,property_id,source_type,source_org,source_url,verification_status,retrieved_at').order('retrieved_at', { ascending: false }).limit(100)),
+    querySafe(() => supabase.from('public_signals').select('id,source_feed_id,external_id,signal_type,property_id,address_line1,municipality,county,state,zip,block,lot,case_number,sheriff_number,event_status,event_date,source_url,first_seen_at,last_seen_at,facts,review_status,material_change').order('first_seen_at', { ascending: false }).limit(1000)),
+    querySafe(() => supabase.from('source_feeds').select('id,slug,display_name,jurisdiction,source_type,source_url,automation_mode,poll_minutes,last_checked_at,last_success_at,last_error,metadata').order('display_name')),
+    querySafe(() => supabase.from('property_intelligence').select('*').order('updated_at', { ascending: false })),
+    querySafe(() => supabase.from('meaningful_property_changes').select('*').order('observed_at', { ascending: false }).limit(100)),
+    querySafe(() => supabase.from('acquisition_models').select('*').order('updated_at', { ascending: false }).limit(100)),
+    querySafe(() => supabase.from('rehab_estimates').select('*').order('updated_at', { ascending: false }).limit(100)),
+    querySafe(() => supabase.from('territory_preferences').select('*').limit(20)),
   ])
-  const error = propertiesResult.error || dealsResult.error || tasksResult.error || sourcesResult.error || signalsResult.error || feedsResult.error || intelligenceResult.error
+  const error = propertiesResult.error || dealsResult.error || tasksResult.error || sourcesResult.error || signalsResult.error || feedsResult.error || intelligenceResult.error || meaningfulChangesResult.error || acquisitionModelsResult.error || rehabEstimatesResult.error || territoryPreferencesResult.error
   if (error) {
     root.innerHTML = `<div class="auth-shell"><section class="auth-card"><div class="eyebrow">DATABASE ERROR</div><h1>JJ Holdings OS could not load records</h1><p>${escapeHtml(error.message)}</p><button id="signout-error" class="secondary danger">Sign out</button></section></div>`
     document.querySelector('#signout-error').addEventListener('click', () => supabase.auth.signOut())
@@ -1025,6 +1120,10 @@ async function loadData() {
   state.signals = signalsResult.data || []
   state.feeds = feedsResult.data || []
   state.intelligence = intelligenceResult.data || []
+  state.meaningfulChanges = meaningfulChangesResult.data || []
+  state.acquisitionModels = acquisitionModelsResult.data || []
+  state.rehabEstimates = rehabEstimatesResult.data || []
+  state.territoryPreferences = territoryPreferencesResult.data || []
   if (state.selectedPropertyId && !state.properties.some((property) => property.id === state.selectedPropertyId)) {
     state.selectedPropertyId = null
   }
