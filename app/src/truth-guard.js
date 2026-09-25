@@ -5,7 +5,6 @@ import { supabase } from './supabase.js'
 // This layer prevents those placeholders from ever being presented as property-specific economics.
 
 let busy = false
-let lastProperty = null
 
 const currentPropertyId = () => document.querySelector('#refresh-intelligence[data-property-id]')?.dataset.propertyId || null
 const findHeading = (labels) => [...document.querySelectorAll('.property-detail h3')]
@@ -15,9 +14,8 @@ async function protectPropertyEconomics() {
   const propertyId = currentPropertyId()
   const detail = document.querySelector('.property-detail')
   if (!propertyId || !detail || busy) return
+  if (detail.dataset.jjTruthGuarded === propertyId) return
 
-  // Recheck when a new property opens; existing corrected panels stay idempotent.
-  if (lastProperty !== propertyId) lastProperty = propertyId
   busy = true
   try {
     const [modelR, rehabR, intelR] = await Promise.all([
@@ -56,6 +54,9 @@ async function protectPropertyEconomics() {
       const panel = warHeading.closest('.panel')
       panel.innerHTML = `<h3>DEAL WAR ROOM</h3><p class="sub">Use the Deal Summary, Comparable Sales, BBS Rehab Plan and Deal Underwriting sections for decision-grade economics.</p><div class="jj-alert"><strong>Truth check:</strong> ${!scoped ? 'BBS rehab is not scoped. ' : ''}${!modeled ? 'Acquisition economics are not underwritten. ' : ''}No generic fallback numbers are being presented.</div>`
     }
+
+    // Set this only after all corrections are complete. A new property creates a new detail node.
+    detail.dataset.jjTruthGuarded = propertyId
   } catch (error) {
     console.error('JJ truth guard', error)
   } finally {
