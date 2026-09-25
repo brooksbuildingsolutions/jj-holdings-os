@@ -1,3 +1,4 @@
+import { assessProperty, safeSourceUrl } from './lead-evidence.mjs'
 import './styles.css'
 import { isConfigured, supabase } from './supabase.js'
 
@@ -478,7 +479,7 @@ function signalRows(signals, limit = 12) {
 }
 
 function hasLinkedPublicSignal(propertyId) {
-  return state.signals.some((signal) => signal.property_id === propertyId && signal.review_status !== 'Ignored')
+  return assessProperty(state.properties.find(p => p.id === propertyId), state.signals).eligible
 }
 
 function commandView() {
@@ -638,6 +639,7 @@ function dealNextAction(propertyId) {
 }
 
 function propertyDetailView(property) {
+  const evidence = assessProperty(property, state.signals)
   const intelligence = getPropertyIntelligence(property.id)
   const riskContext = normalizeRiskContext(intelligence)
   const market = intelligence?.market_facts || {}
@@ -683,8 +685,15 @@ function propertyDetailView(property) {
       </div>
       <div id="intelligence-status" class="status">${state.isRefreshing ? 'Analyzing…' : (intelligence ? 'Live intelligence loaded.' : 'No intelligence record yet.')}</div>
 
+      <section class="panel" data-jj-evidence-check>
+        <h3>Lead evidence checks</h3>
+        <p><strong>${evidence.eligible ? 'Current evidence checks passed — underwriting still required' : 'Research only — acquisition ranking blocked'}</strong></p>
+        <p>${escapeHtml(evidence.reasons.join(' · ') || 'Source, dates, status and recorded parcel verification pass the current rules.')}</p>
+        <p class="sub">Checks use stored records: source observation within 7 days; early-stage evidence within 90 days. A refresh does not guarantee new source retrieval. These checks do not establish payoff, clear title, owner willingness or a right to buy.</p>
+        <div class="table-wrap"><table><thead><tr><th>Record / status</th><th>Event date</th><th>Source last observed</th><th>Evidence result</th><th>Source</th></tr></thead><tbody>${evidence.records.map(r => `<tr><td>${escapeHtml(r.signal.signal_type || 'Public record')} · ${escapeHtml(r.signal.event_status || 'Unknown')}</td><td>${escapeHtml(r.signal.event_date || 'Unknown')}</td><td>${escapeHtml(r.signal.last_seen_at || 'Never')}</td><td>${escapeHtml(r.reasons.join(' · ') || 'Passes record checks')}</td><td>${safeSourceUrl(r.signal.source_url) ? `<a href="${escapeHtml(safeSourceUrl(r.signal.source_url))}" target="_blank" rel="noopener noreferrer">Evidence source</a>` : 'Unavailable'}</td></tr>`).join('') || '<tr><td colspan="5">No linked evidence. Property facts alone do not establish distress.</td></tr>'}</tbody></table></div>
+      </section>
       <div class="metrics detail-metrics">
-        <div class="card"><small>Opportunity score</small><strong class="metric">${Number.isFinite(opportunityScore) ? opportunityScore : '—'}</strong><span class="metric-note">Operational-priority score · not a valuation</span></div>
+        <div class="card"><small>Opportunity score</small><strong class="metric">${evidence.eligible && Number.isFinite(opportunityScore) ? opportunityScore : 'Research only'}</strong><span class="metric-note">Operational-priority score · not a valuation</span></div>
         <div class="card"><small>Timing score</small><strong class="metric">${Number.isFinite(timingScore) ? timingScore : '—'}</strong><span class="metric-note">Public timing readiness</span></div>
         <div class="card"><small>Data confidence</small><strong class="metric">${Number.isFinite(dataConfidence) ? dataConfidence : '—'}</strong><span class="metric-note">Public-source confidence</span></div>
         <div class="card"><small>Economics-data score</small><strong class="metric">${Number.isFinite(economicsScore) ? economicsScore : '—'}</strong><span class="metric-note">Assessment and sale context</span></div>
@@ -693,7 +702,7 @@ function propertyDetailView(property) {
       <div class="grid-2" style="margin-top: 18px;">
         <section class="panel">
           <h3>WHY NOW</h3>
-          <p>${escapeHtml(intelligence?.why_now || intelligence?.summary || 'No why-now summary yet. Refresh intelligence when the property record is ready.')}</p>
+          <p>${escapeHtml(evidence.eligible ? (intelligence?.why_now || 'Current evidence checks passed.') : evidence.reasons.join(' · '))}</p>
         </section>
         <section class="panel">
           <h3>NEXT ACTION</h3>
@@ -742,7 +751,7 @@ function propertyDetailView(property) {
               <tbody>${dealRadar.map((item) => `<tr><td>${escapeHtml(item.label)}</td><td>${escapeHtml(String(item.value))}</td></tr>`).join('')}</tbody>
             </table>
           </div>
-          <p style="margin-top: 12px;"><strong>Why JJ flagged this</strong><br>${escapeHtml(intelligence?.why_now || 'The current data supports a timing opportunity with source-backed public record and parcel facts.')}</p>
+          <p style="margin-top: 12px;"><strong>Why JJ flagged this</strong><br>${escapeHtml(intelligence?.why_now || 'No verified timing conclusion is available.')}</p>
           <p><strong>What could kill this deal</strong><br>${escapeHtml(riskContext.riskFlags.length ? riskContext.riskFlags.join(', ') : 'Title, lien, environmental, or market timing risk remains unresolved until verified.')}</p>
           <p><strong>Missing information</strong><br>${escapeHtml(intelligence?.missing_information || 'Title, payoff, and final repair scope remain unverified and should be confirmed before any offer.')}</p>
         </section>
@@ -751,7 +760,7 @@ function propertyDetailView(property) {
       <div class="grid-2" style="margin-top: 18px;">
         <section class="panel">
           <h3>WHY JJ FLAGGED THIS</h3>
-          <p>${escapeHtml(intelligence?.why_now || intelligence?.summary || 'No why-now summary yet. Refresh intelligence when the property record is ready.')}</p>
+          <p>${escapeHtml(evidence.eligible ? (intelligence?.why_now || 'Current evidence checks passed.') : evidence.reasons.join(' · '))}</p>
         </section>
         <section class="panel">
           <h3>NEXT ACTION</h3>
@@ -1149,3 +1158,4 @@ async function start() {
 }
 
 start()
+
