@@ -477,6 +477,10 @@ function signalRows(signals, limit = 12) {
   }).join('')
 }
 
+function hasLinkedPublicSignal(propertyId) {
+  return state.signals.some((signal) => signal.property_id === propertyId && signal.review_status !== 'Ignored')
+}
+
 function commandView() {
   const changes = [...(state.meaningfulChanges || [])]
     .filter((change) => change && (isTargetCounty(change.county) || isTargetCounty(change.county_name) || !change.county || !change.county_name))
@@ -484,12 +488,12 @@ function commandView() {
     .slice(0, 6)
 
   const monmouthProperties = [...state.properties]
-    .filter((property) => isTargetCounty(property.county) && property.county?.toUpperCase() === 'MONMOUTH')
+    .filter((property) => isTargetCounty(property.county) && property.county?.toUpperCase() === 'MONMOUTH' && hasLinkedPublicSignal(property.id))
     .sort((a, b) => (Number(getPropertyIntelligence(b.id)?.opportunity_score || 0)) - (Number(getPropertyIntelligence(a.id)?.opportunity_score || 0)))
     .slice(0, 5)
 
   const oceanProperties = [...state.properties]
-    .filter((property) => isTargetCounty(property.county) && property.county?.toUpperCase() === 'OCEAN')
+    .filter((property) => isTargetCounty(property.county) && property.county?.toUpperCase() === 'OCEAN' && hasLinkedPublicSignal(property.id))
     .sort((a, b) => (Number(getPropertyIntelligence(b.id)?.opportunity_score || 0)) - (Number(getPropertyIntelligence(a.id)?.opportunity_score || 0)))
     .slice(0, 5)
 
@@ -590,19 +594,20 @@ function feedsView() {
 
 function getPropertyRows() {
   const sortedProperties = [...state.properties].sort((a, b) => {
-    const aScore = Number(getPropertyIntelligence(a.id)?.opportunity_score || 0)
-    const bScore = Number(getPropertyIntelligence(b.id)?.opportunity_score || 0)
+    const aScore = hasLinkedPublicSignal(a.id) ? Number(getPropertyIntelligence(a.id)?.opportunity_score || 0) : -1
+    const bScore = hasLinkedPublicSignal(b.id) ? Number(getPropertyIntelligence(b.id)?.opportunity_score || 0) : -1
     return bScore - aScore
   })
 
   return sortedProperties.map((property) => {
     const intelligence = getPropertyIntelligence(property.id)
-    const score = Number(intelligence?.opportunity_score || 0)
+    const linkedSignal = hasLinkedPublicSignal(property.id)
+    const score = linkedSignal ? Number(intelligence?.opportunity_score || 0) : null
     const statusLabel = intelligence?.status || intelligence?.intelligence_status || (intelligence ? 'Analyzed' : 'Not analyzed')
-    const nextBestAction = intelligence?.next_best_action || intelligence?.next_action || 'Review property facts and source records'
+    const nextBestAction = linkedSignal ? (intelligence?.next_best_action || intelligence?.next_action || 'Review property facts and source records') : 'Research only — verify a current official distress record before visiting or outreach'
     return `<tr>
       <td>${escapeHtml(property.address_line1 || '—')}</td>
-      <td>${Number.isFinite(score) ? `${score}` : '—'}</td>
+      <td>${linkedSignal && Number.isFinite(score) ? `${score}` : 'Research only'}</td>
       <td><span class="pill ${intelligence ? 'good' : 'warn'}">${escapeHtml(statusLabel)}</span></td>
       <td>${escapeHtml(nextBestAction)}</td>
       <td><button class="secondary mini" data-open-property="${property.id}">Open</button></td>
@@ -647,7 +652,7 @@ function propertyDetailView(property) {
   const priceLadder = buildAcquisitionPriceLadder(property, intelligence)
   const rehabScenarios = buildRehabScenarios()
 
-  const opportunityScore = Number(intelligence?.opportunity_score ?? 0)
+  const opportunityScore = hasLinkedPublicSignal(property.id) ? Number(intelligence?.opportunity_score ?? 0) : 0
   const timingScore = Number(intelligence?.timing_score ?? 0)
   const dataConfidence = Number(intelligence?.data_confidence ?? 0)
   const economicsScore = Number(intelligence?.economics_score ?? intelligence?.economics_data_score ?? 0)
