@@ -43,35 +43,40 @@ function ensureIndicator() {
   badge.style.marginLeft = '8px'
   badge.style.whiteSpace = 'nowrap'
   button.insertAdjacentElement('afterend', badge)
-  updateIndicator()
 }
 
 function updateIndicator() {
   const badge = document.querySelector('[data-jj-live-sync]')
   if (!badge) return
   const seconds = Math.max(0, Math.ceil((nextRefreshAt - Date.now()) / 1000))
+  let text
+  let cls
   if (document.hidden) {
-    badge.textContent = 'Live sync paused while tab is hidden'
-    badge.className = 'pill warn'
-    return
+    text = 'Live sync paused while tab is hidden'
+    cls = 'pill warn'
+  } else if (isEditing()) {
+    text = 'Live sync waits while you type'
+    cls = 'pill warn'
+  } else {
+    text = `Live sync · DB refresh in ${seconds}s · monitored sources poll separately`
+    cls = 'pill good'
   }
-  if (isEditing()) {
-    badge.textContent = 'Live sync waits while you type'
-    badge.className = 'pill warn'
-    return
-  }
-  badge.textContent = `Live sync · DB refresh in ${seconds}s · monitored sources poll separately`
-  badge.className = 'pill good'
+  if (badge.textContent !== text) badge.textContent = text
+  if (badge.className !== cls) badge.className = cls
 }
 
-setInterval(() => {
+function tick() {
   if (Date.now() >= nextRefreshAt) requestRefresh('20-second fallback')
   ensureIndicator()
   updateIndicator()
-}, 1000)
+}
+
+setInterval(tick, 1000)
 
 window.addEventListener('focus', () => {
   if (Date.now() - lastRefreshRequest >= FOCUS_REFRESH_MIN_MS) requestRefresh('window focus')
+  ensureIndicator()
+  updateIndicator()
 })
 
 document.addEventListener('visibilitychange', () => {
@@ -80,11 +85,7 @@ document.addEventListener('visibilitychange', () => {
   updateIndicator()
 })
 
-const observer = new MutationObserver(() => {
-  ensureIndicator()
-  updateIndicator()
-})
-observer.observe(document.documentElement, { childList: true, subtree: true })
-
-ensureIndicator()
-updateIndicator()
+// Do not observe the entire DOM here. The app re-renders often, and a broad
+// MutationObserver can trigger on the badge's own text updates and lock the UI.
+// The one-second tick safely re-attaches the indicator after any render.
+tick()
