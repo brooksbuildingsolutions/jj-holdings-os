@@ -1,6 +1,7 @@
 import { supabase } from './supabase.js'
 
 const esc=(v='')=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#039;')
+let mounting=false
 
 function validHttpUrl(value){
   try { const u=new URL(value); return ['http:','https:'].includes(u.protocol) ? u.href : null } catch { return null }
@@ -8,7 +9,7 @@ function validHttpUrl(value){
 
 function makeSlug(name){
   const base=String(name||'source').toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'').slice(0,40)||'source'
-  const suffix=(crypto.randomUUID?.()||`${Date.now()}_${Math.random()}`).replaceAll('-','').slice(0,10)
+  const suffix=(globalThis.crypto?.randomUUID?.()||`${Date.now()}_${Math.random()}`).replaceAll('-','').slice(0,10)
   return `custom_${base}_${suffix}`
 }
 
@@ -31,7 +32,7 @@ function rowsHtml(rows){
 }
 
 async function renderCustomList(panel){
-  const target=panel.querySelector('[data-custom-source-list]')
+  const target=panel?.querySelector('[data-custom-source-list]')
   if(!target) return
   target.innerHTML='<tr><td colspan="6">Loading…</td></tr>'
   try { target.innerHTML=rowsHtml(await loadCustomSources()) }
@@ -40,7 +41,7 @@ async function renderCustomList(panel){
 
 function panelHtml(){
   return `<section class="panel" data-jj-source-manager style="margin-bottom:18px">
-    <div class="section-head"><div><h3>ADD RESEARCH SOURCE</h3><p class="sub">Paste any useful public website here. New URLs are saved as research references first; JJ will not call them automated until a verified collector exists for that site.</p></div></div>
+    <div class="section-head"><div><h3>ADD RESEARCH SOURCE</h3><p class="sub">Paste any useful public website here. It is saved as a research reference first; JJ will not label it automated until a verified collector exists for that specific site.</p></div></div>
     <form data-custom-source-form class="grid-2" style="gap:12px">
       <label>Website name<input name="display_name" required placeholder="Example: Brick Township Tax Collector"></label>
       <label>Website URL<input name="source_url" required type="url" placeholder="https://..."></label>
@@ -56,11 +57,13 @@ function panelHtml(){
 
 async function saveSource(form){
   const status=form.querySelector('[data-custom-source-status]')
+  if(!status) return
   status.className='status'; status.textContent='Saving…'
   const fd=new FormData(form)
   const url=validHttpUrl(String(fd.get('source_url')||'').trim())
   if(!url){ status.className='status error'; status.textContent='Enter a valid http/https URL.'; return }
   const name=String(fd.get('display_name')||'').trim()
+  if(!name){ status.className='status error'; status.textContent='Enter a website name.'; return }
   const { data:{ user }, error:userError }=await supabase.auth.getUser()
   if(userError||!user){ status.className='status error'; status.textContent='Could not identify signed-in user.'; return }
   const automationRequested=fd.get('automation_requested')==='on'
@@ -86,30 +89,37 @@ async function saveSource(form){
   const { error }=await supabase.from('source_feeds').insert(row)
   if(error){ status.className='status error'; status.textContent=error.message; return }
   form.reset(); status.className='status'; status.textContent='Source added.'
-  const panel=form.closest('[data-jj-source-manager]'); if(panel) await renderCustomList(panel)
+  await renderCustomList(form.closest('[data-jj-source-manager]'))
 }
 
 async function mount(){
-  if(document.querySelector('[data-jj-source-manager]')) return
+  if(mounting || document.querySelector('[data-jj-source-manager]')) return
   const health=[...document.querySelectorAll('h3')].find(h=>h.textContent.trim().toLowerCase()==='public-source health')?.closest('.panel')
   const clerk=document.querySelector('[data-jj-clerk-workspace]')
   const anchor=clerk||health
   if(!anchor) return
-  anchor.insertAdjacentHTML('beforebegin',panelHtml())
-  const panel=document.querySelector('[data-jj-source-manager]')
-  const form=panel.querySelector('[data-custom-source-form]')
-  form.addEventListener('submit',async event=>{event.preventDefault();await saveSource(form)})
-  panel.addEventListener('click',async event=>{
-    const button=event.target.closest('[data-remove-custom-source]'); if(!button)return
-    if(!confirm('Remove this custom research source from JJ?'))return
-    button.disabled=true
-    const { error }=await supabase.from('source_feeds').delete().eq('id',button.dataset.removeCustomSource)
-    if(error){ alert(error.message); button.disabled=false; return }
+
+  mounting=true
+  try {
+    anchor.insertAdjacentHTML('beforebegin',panelHtml())
+    const panel=document.querySelector('[data-jj-source-manager]')
+    if(!panel) return
+    const form=panel.querySelector('[data-custom-source-form]')
+    form?.addEventListener('submit',async event=>{event.preventDefault();await saveSource(form)})
+    panel.addEventListener('click',async event=>{
+      const button=event.target.closest('[data-remove-custom-source]')
+      if(!button)return
+      if(!window.confirm('Remove this custom research source from JJ?'))return
+      button.disabled=true
+      const { error }=await supabase.from('source_feeds').delete().eq('id',button.dataset.removeCustomSource)
+      if(error){ window.alert(error.message); button.disabled=false; return }
+      await renderCustomList(panel)
+    })
     await renderCustomList(panel)
-  })
-  await renderCustomList(panel)
+  } finally {
+    mounting=false
+  }
 }
 
-const observer=new MutationObserver(()=>queueMicrotask(mount))
-observer.observe(document.documentElement,{childList:true,subtree:true})
-mount()
+setTimeout(mount,500)
+setInterval(mount,1000)
