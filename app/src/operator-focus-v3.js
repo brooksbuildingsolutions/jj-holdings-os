@@ -218,7 +218,8 @@ function currentStage(signals) {
   if (!signals.length) return 'SUPPORTING'
   // Current acquisition timing follows the furthest progressed verified public stage.
   // An old early signal does not stay "first offer" after the property reaches sheriff sale.
-  return [...signals].sort((a,b) => (STAGE[currentSignalStage(b)]?.order || 0) - (STAGE[currentSignalStage(a)]?.order || 0))[0] && currentSignalStage([...signals].sort((a,b) => (STAGE[currentSignalStage(b)]?.order || 0) - (STAGE[currentSignalStage(a)]?.order || 0))[0]) || 'SUPPORTING'
+  const mostAdvanced = [...signals].sort((a,b) => (STAGE[currentSignalStage(b)]?.order || 0) - (STAGE[currentSignalStage(a)]?.order || 0))[0]
+  return currentSignalStage(mostAdvanced)
 }
 
 function statusFor(property, maps, data) {
