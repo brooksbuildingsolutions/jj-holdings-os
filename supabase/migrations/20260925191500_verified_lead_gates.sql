@@ -131,3 +131,6 @@ set opportunity_score=0,
     why_now='No linked current foreclosure or distress signal. Parcel verification alone is not an acquisition lead.',
     next_best_action='Research only: verify a current official foreclosure or other active distress record before field visit or outreach.'
 where not exists (select 1 from public.public_signals s where s.property_id=i.property_id and s.owner_user_id=i.owner_user_id);
+
+-- Keep change history under the caller's RLS policies.
+alter view public.meaningful_property_changes set (security_invoker=true);
