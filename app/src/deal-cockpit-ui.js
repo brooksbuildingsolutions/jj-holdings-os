@@ -18,11 +18,45 @@ const fmtDate = (value) => {
     : new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(date)
 }
 
+const fmtDateTime = (value) => {
+  if (!value) return 'Unknown time'
+  const date = new Date(value)
+  return Number.isNaN(date.getTime())
+    ? 'Unknown time'
+    : new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(date)
+}
+
 const daysUntil = (value) => {
   if (!value) return null
   const ms = new Date(value).getTime() - Date.now()
   const days = Math.ceil(ms / 86400000)
   return Number.isFinite(days) ? days : null
+}
+
+function detectionLag(signal) {
+  const published = Date.parse(signal?.source_published_at || '')
+  const firstSeen = Date.parse(signal?.first_seen_at || '')
+  if (!Number.isFinite(published) || !Number.isFinite(firstSeen) || firstSeen < published) {
+    return {
+      headline: 'Unknown',
+      detail: 'Publication-to-detection timing is not available yet.',
+      hours: null,
+      cls: '',
+    }
+  }
+
+  const hours = (firstSeen - published) / 3600000
+  let headline
+  if (hours < 1) headline = `${Math.max(1, Math.round(hours * 60))} min`
+  else if (hours < 48) headline = `${Math.round(hours)} hours`
+  else headline = `${Math.round(hours / 24)} days`
+
+  return {
+    headline,
+    detail: `Official publication ${fmtDateTime(signal.source_published_at)} · JJ first detected ${fmtDateTime(signal.first_seen_at)}`,
+    hours,
+    cls: hours <= 24 ? 'good' : hours <= 72 ? 'warn' : 'bad',
+  }
 }
 
 function ensureStyles() {
@@ -34,8 +68,11 @@ function ensureStyles() {
     .jj-deal-cockpit { border-color:rgba(81,207,102,.55); background:linear-gradient(180deg,rgba(43,112,65,.15),var(--panel)); margin-top:16px; }
     .jj-cockpit-head { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap; }
     .jj-cockpit-head h3 { margin:0 0 4px; }
-    .jj-cockpit-timing { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin-top:14px; }
+    .jj-cockpit-timing { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin-top:14px; }
     .jj-cockpit-card { border:1px solid var(--line); border-radius:10px; padding:14px; background:rgba(255,255,255,.025); min-height:105px; }
+    .jj-cockpit-card.good { border-color:rgba(81,207,102,.5); }
+    .jj-cockpit-card.warn { border-color:rgba(233,190,103,.55); }
+    .jj-cockpit-card.bad { border-color:rgba(255,155,155,.55); }
     .jj-cockpit-card small { display:block; color:var(--muted); font-weight:800; letter-spacing:.04em; margin-bottom:6px; }
     .jj-cockpit-card strong { display:block; font-size:22px; line-height:1.15; margin-bottom:5px; }
     .jj-cockpit-card.hero strong { font-size:34px; }
@@ -45,7 +82,11 @@ function ensureStyles() {
     .jj-cockpit-box p { margin:5px 0; line-height:1.45; }
     .jj-cockpit-next { font-size:16px; font-weight:700; }
     .jj-cockpit-warning { margin-top:12px; padding:12px 14px; border-left:3px solid #e9be67; border-radius:8px; background:rgba(233,190,103,.08); line-height:1.45; }
+    .jj-cockpit-latency { margin-top:12px; padding:12px 14px; border-radius:8px; line-height:1.45; }
+    .jj-cockpit-latency.warn { border-left:3px solid #e9be67; background:rgba(233,190,103,.08); }
+    .jj-cockpit-latency.bad { border-left:3px solid #ff9b9b; background:rgba(255,155,155,.08); }
     .jj-cockpit-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+    @media(max-width:1100px){.jj-cockpit-timing{grid-template-columns:repeat(2,minmax(0,1fr))}}
     @media(max-width:850px){.jj-cockpit-timing,.jj-cockpit-grid{grid-template-columns:1fr}}
   `
   document.head.appendChild(style)
@@ -61,7 +102,7 @@ function timingMeaning(signal) {
       stage: 'Early distress signal',
       warning: 'This is the municipal tax-lien sale date. It is not a sheriff sale and should not be presented as the date ownership of the house transfers.',
       why: 'The municipality published this parcel for tax sale, which creates a real timing signal worth researching before the lien sale occurs.',
-      next: 'Verify the owner and mailing address, the current tax balance/redemption status, whether any mortgage foreclosure is also active, and the title/payoff picture before deciding on outreach or an offer.'
+      next: 'Verify the owner and mailing address, current tax balance/redemption status, whether any mortgage foreclosure is also active, and the title/payoff picture before deciding on outreach or an offer.'
     }
   }
 
@@ -110,7 +151,9 @@ async function load(propertyId) {
     ])
 
     const signals = signalResult.data || []
-    const active = signals.find((row) => ['FIRST_OFFER','LATE_PRE_SALE'].includes(String(row.acquisition_stage || '').toUpperCase())) || signals[0] || null
+    const late = signals.find((row) => String(row.acquisition_stage || '').toUpperCase() === 'LATE_PRE_SALE')
+    const first = signals.find((row) => String(row.acquisition_stage || '').toUpperCase() === 'FIRST_OFFER')
+    const active = late || first || signals[0] || null
     return { property: propertyResult.data || null, signal: active }
   })()
   cache.set(propertyId, promise)
@@ -119,10 +162,16 @@ async function load(propertyId) {
 
 function correctVerificationWording(detail) {
   const sub = detail.querySelector(':scope > .section-head .sub')
-  if (!sub) return
-  if (/ · Verified\s*$/.test(sub.textContent || '')) {
+  if (sub && / · Verified\s*$/.test(sub.textContent || '')) {
     sub.textContent = sub.textContent.replace(/ · Verified\s*$/, ' · Parcel verified')
   }
+
+  detail.querySelectorAll('strong').forEach((node) => {
+    if (node.textContent.trim() === 'Verification state:') {
+      const next = node.nextSibling
+      if (next?.nodeType === Node.TEXT_NODE && next.textContent.trim() === 'Verified') next.textContent = ' Parcel verified'
+    }
+  })
 }
 
 function render(detail, bundle) {
@@ -136,6 +185,7 @@ function render(detail, bundle) {
   const dateText = signal?.event_date ? fmtDate(signal.event_date) : 'No event date'
   const parcelState = property?.verification_status === 'Verified' ? 'Parcel verified' : 'Parcel needs verification'
   const actionState = signal ? 'Research now' : 'Hold — verify signal'
+  const lag = detectionLag(signal)
 
   const panel = document.createElement('section')
   panel.className = 'panel jj-deal-cockpit'
@@ -151,9 +201,12 @@ function render(detail, bundle) {
 
     <div class="jj-cockpit-timing">
       <div class="jj-cockpit-card hero"><small>TIME LEFT ON THIS SIGNAL</small><strong>${esc(daysText)}</strong><span>${esc(meaning.label)} · ${esc(dateText)}</span></div>
+      <div class="jj-cockpit-card ${esc(lag.cls)}"><small>JJ DETECTION SPEED</small><strong>${esc(lag.headline)}</strong><span>${esc(lag.detail)}</span></div>
       <div class="jj-cockpit-card"><small>WHAT IS VERIFIED</small><strong>${esc(parcelState)}</strong><span>${property?.block && property?.lot ? `Block ${esc(property.block)} · Lot ${esc(property.lot)}` : 'Block/lot still needs confirmation'}</span></div>
       <div class="jj-cockpit-card"><small>WHAT YOU SHOULD DO</small><strong>${esc(actionState)}</strong><span>Do not underwrite or make an offer from the timing signal alone.</span></div>
     </div>
+
+    ${lag.hours !== null && lag.hours > 24 ? `<div class="jj-cockpit-latency ${lag.hours > 72 ? 'bad' : 'warn'}"><strong>Timing-edge problem:</strong> JJ found this ${esc(lag.headline)} after the official publication. If timing is the advantage, this source needs to be caught faster. The property can still be researched, but JJ should not pretend this was an early detection.</div>` : ''}
 
     <div class="jj-cockpit-grid">
       <div class="jj-cockpit-box"><h4>Why this is on your screen</h4><p>${esc(meaning.why)}</p><p class="tiny">Signal: ${esc(signal?.signal_type || 'None')} · Status: ${esc(signal?.event_status || 'Unknown')} · First seen by JJ: ${esc(fmtDate(signal?.first_seen_at))}</p></div>
@@ -181,6 +234,7 @@ function render(detail, bundle) {
     if (showingFull) detail.classList.remove('jj-simple-deal-view')
     else detail.classList.add('jj-simple-deal-view')
     toggle.textContent = showingFull ? 'Hide full research' : 'Show full research'
+    correctVerificationWording(detail)
   })
 }
 
