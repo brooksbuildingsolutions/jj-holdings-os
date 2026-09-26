@@ -1,5 +1,22 @@
 const DAY = 86400000
 const timestamp = value => value ? Date.parse(value) : NaN
+const FIRST_OFFER_KINDS = new Set([
+  'foreclosure',
+  'foreclosure_complaint',
+  'lis_pendens',
+  'notice_of_intent',
+  'mortgage_default',
+  'tax_delinquency',
+  'tax_sale_certificate',
+  'municipal_tax_sale',
+  'municipal_tax_sale_certificate',
+  'vacant_property',
+  'vacancy_registration',
+  'code_violation',
+  'utility_delinquency',
+  'water_sewer_delinquency',
+  'abandoned_property',
+])
 export function safeSourceUrl(value) {
   try { const url = new URL(value); return ['https:', 'http:'].includes(url.protocol) ? url.href : null } catch { return null }
 }
@@ -7,7 +24,9 @@ export function assessSignal(signal, now = Date.now()) {
   const reasons = []
   const status = String(signal.event_status || '')
   const checked = timestamp(signal.last_seen_at)
-  const dated = timestamp(signal.source_published_at || signal.facts?.source_published_at || signal.event_date)
+  // Prefer an actual publication/effective source date. If the raw signal query omits
+  // source_published_at, first_seen_at is a safer freshness fallback than a future sale date.
+  const dated = timestamp(signal.source_published_at || signal.facts?.source_published_at || signal.first_seen_at || signal.event_date)
   const event = timestamp(signal.event_date)
   if (['ignored', 'rejected'].includes(String(signal.review_status).toLowerCase())) reasons.push('Record excluded from review')
   if (!safeSourceUrl(signal.source_url)) reasons.push('Source URL missing or invalid')
@@ -17,7 +36,8 @@ export function assessSignal(signal, now = Date.now()) {
   if (!status.trim()) reasons.push('Current event status unknown')
   if (/cancel|withdraw|dismiss|on hold|bankrupt|adjourn|redeem|satisf|sold|sale held|closed|completed/i.test(status)) reasons.push('Status requires resolution before owner-acquisition ranking')
   const kind = String(signal.signal_type || '').toLowerCase()
-  const stage = signal.acquisition_stage || (/sheriff|auction/.test(kind) ? 'LATE_PRE_SALE' : /foreclosure|lis_pendens/.test(kind) ? 'FIRST_OFFER' : 'SUPPORTING')
+  const lateKind = /sheriff|auction/.test(kind) || kind === 'foreclosure_listing_publication'
+  const stage = signal.acquisition_stage || (lateKind ? 'LATE_PRE_SALE' : (FIRST_OFFER_KINDS.has(kind) || /foreclosure|lis_pendens/.test(kind)) ? 'FIRST_OFFER' : 'SUPPORTING')
   if (!['FIRST_OFFER', 'LATE_PRE_SALE'].includes(stage)) reasons.push('Supporting or post-foreclosure record; not an owner-acquisition lead')
   if (stage === 'FIRST_OFFER' && Number.isFinite(dated) && (dated > now || now - dated > 90 * DAY)) reasons.push('Early-stage evidence is future-dated or older than 90 days')
   if (stage === 'LATE_PRE_SALE' && (!Number.isFinite(event) || event < now)) reasons.push('Upcoming sale date not established')
