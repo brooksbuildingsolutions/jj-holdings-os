@@ -6,6 +6,7 @@ const money = (value) => {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(n)
 }
 const num = (value) => Number.isFinite(Number(value)) ? Number(value) : 0
+const modeled = (value) => value !== null && value !== undefined && value !== ''
 const esc = (value='') => String(value ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#039;')
 const currentPropertyId = () => document.querySelector('#refresh-intelligence[data-property-id]')?.dataset.propertyId || null
 
@@ -100,8 +101,11 @@ function render(bundle) {
   const current = inferLifecycleIndex(bundle.deal,bundle.property,bundle.intel,bundle.model,bundle.rehab)
   const dm = dealMath(bundle.model,bundle.rehab)
   const c = bundle.capture || {}
-  const bbsGross = num(c.bbs_contract_revenue) && num(c.bbs_internal_cost) ? num(c.bbs_contract_revenue)-num(c.bbs_internal_cost) : null
-  const enterpriseSide = [bbsGross,num(c.brokerage_revenue),num(c.financing_or_assignment_revenue),num(c.other_revenue)].reduce((s,v)=>s+num(v),0)
+  const bbsGross = modeled(c.bbs_contract_revenue) && modeled(c.bbs_internal_cost) ? num(c.bbs_contract_revenue)-num(c.bbs_internal_cost) : null
+  const otherRevenueModeled = [c.brokerage_revenue,c.financing_or_assignment_revenue,c.other_revenue].some(modeled)
+  const otherBusinessRevenue = num(c.brokerage_revenue)+num(c.financing_or_assignment_revenue)+num(c.other_revenue)
+  const enterpriseModeled = bbsGross !== null || otherRevenueModeled
+  const enterpriseSide = (bbsGross ?? 0) + otherBusinessRevenue
   panel.innerHTML = `
     <div class="section-head"><div><h3>END-TO-END MONEY MAP</h3><p class="sub">JJ is not just a foreclosure list. This tracks the opportunity from first signal through acquisition, BBS execution and final sale.</p></div><span class="pill">${esc(lifecycle[current])}</span></div>
     <div class="jj-life">${lifecycle.map((step,i)=>`<div class="jj-life-step ${i<current?'done':i===current?'current':''}">${i+1}. ${esc(step)}</div>`).join('')}</div>
@@ -130,8 +134,8 @@ function render(bundle) {
           <label>Notes<input name="notes" value="${esc(c.notes ?? '')}" placeholder="Who earns what / why"></label>
           <div style="grid-column:1/-1" class="jj-truth-strip">
             <div class="jj-truth-card"><small>BBS gross profit</small><strong>${bbsGross===null?'Not modeled':money(bbsGross)}</strong></div>
-            <div class="jj-truth-card"><small>Other business-side revenue</small><strong>${money(num(c.brokerage_revenue)+num(c.financing_or_assignment_revenue)+num(c.other_revenue))}</strong></div>
-            <div class="jj-truth-card"><small>Total business-side value capture</small><strong>${enterpriseSide?money(enterpriseSide):'Not modeled'}</strong></div>
+            <div class="jj-truth-card"><small>Other business-side revenue</small><strong>${otherRevenueModeled?money(otherBusinessRevenue):'Not modeled'}</strong></div>
+            <div class="jj-truth-card"><small>Total business-side value capture</small><strong>${enterpriseModeled?money(enterpriseSide):'Not modeled'}</strong></div>
             <div class="jj-truth-card"><small>Investor/property profit</small><strong>${dm?money(dm.profit):'Not modeled'}</strong></div>
           </div>
           <div style="grid-column:1/-1" class="actions"><button class="secondary" type="submit">Save value-capture assumptions</button></div>
