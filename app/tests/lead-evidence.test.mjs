@@ -10,4 +10,5 @@ for (const [name, patch] of Object.entries({stale:{event_date:'2018-01-01'}, inv
 test('block and lot do not verify a parcel',()=>assert.equal(assessProperty({...property,verification_status:'Unverified',block:'1',lot:'2'},[signal],now).eligible,false))
 test('contradictory sold record blocks an older active record',()=>assert.equal(assessProperty(property,[signal,{...signal,event_status:'Sold'}],now).eligible,false))
 test('upcoming sourced sale passes',()=>assert.equal(assessSignal({...signal,acquisition_stage:'LATE_PRE_SALE',event_date:'2026-10-01'},now).eligible,true))
+test('municipal tax sale is recognized as first-offer evidence without a precomputed stage',()=>assert.equal(assessSignal({property_id:'p',signal_type:'municipal_tax_sale',event_status:'Listed for municipal tax sale',event_date:'2026-11-18T16:00:00Z',first_seen_at:'2026-09-25T18:12:00Z',last_seen_at:'2026-09-25T19:00:00Z',source_url:'https://example.gov/tax-sale',facts:{official_source:true},review_status:'New'},now).eligible,true))
 test('safe URL parser rejects executable protocols',()=>assert.equal(safeSourceUrl('data:text/html,test'),null))
