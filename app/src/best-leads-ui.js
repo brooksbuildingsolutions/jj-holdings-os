@@ -1,4 +1,4 @@
-import { assessProperty, assessSignal } from './lead-evidence.mjs'
+import { safeSourceUrl } from './lead-evidence.mjs'
 import { supabase } from './supabase.js'
 
 let snapshot = null
@@ -59,7 +59,7 @@ function timingInfo(signal) {
       headline: eventDays === null ? 'Date unknown' : eventDays < 0 ? `${Math.abs(eventDays)} days past` : `${eventDays} days`,
       label: `Until municipal tax-lien sale · ${fmtDate(signal?.event_date)}`,
       note: 'This is a tax-lien sale signal, not a sheriff foreclosure sale.',
-      next: 'Verify current tax/redemption status, owner/mailing record, title/payoff, and whether a mortgage foreclosure is also active.',
+      next: signal?.queue_next_action || 'Verify current tax/redemption status, owner/mailing record, title/payoff, and whether a mortgage foreclosure is also active.',
       sort: eventDays !== null && eventDays >= 0 ? eventDays : 999,
     }
   }
@@ -69,16 +69,16 @@ function timingInfo(signal) {
       headline: publishedAge === null ? 'Recent filing' : publishedAge === 0 ? 'Today' : `${publishedAge} days ago`,
       label: `Foreclosure filing signal · ${fmtDate(signal?.source_published_at || signal?.event_date)}`,
       note: 'A filing is an early distress signal; it is not a sheriff-sale deadline.',
-      next: 'Confirm the case is active, then verify owner/title/payoff before outreach or underwriting.',
+      next: signal?.queue_next_action || 'Confirm the case is active, then verify owner/title/payoff before outreach or underwriting.',
       sort: publishedAge === null ? 90 : Math.max(0, Math.min(90, publishedAge)),
     }
   }
 
   return {
     headline: eventDays !== null && eventDays >= 0 ? `${eventDays} days` : 'Recent signal',
-    label: signal?.acquisition_stage_label || 'Early public signal',
+    label: signal?.stage_label || 'Early public signal',
     note: 'Read the official source before treating the date as a deadline.',
-    next: 'Verify what the official event means, then verify owner/title/payoff before underwriting or outreach.',
+    next: signal?.queue_next_action || 'Verify what the official event means, then verify owner/title/payoff before underwriting or outreach.',
     sort: eventDays !== null && eventDays >= 0 ? eventDays : publishedAge === null ? 999 : publishedAge,
   }
 }
@@ -92,6 +92,7 @@ function ensureStyles() {
     .jj-best-head { display:flex; justify-content:space-between; gap:12px; align-items:flex-start; flex-wrap:wrap; }
     .jj-best-head h3 { margin:0 0 4px; }
     .jj-best-note { margin-top:10px; padding:10px 12px; border-left:3px solid #62b0ff; background:rgba(98,176,255,.07); border-radius:8px; }
+    .jj-best-note.bad { border-left-color:#ff9b9b; background:rgba(255,155,155,.08); }
     .jj-best-list { display:grid; gap:10px; margin-top:12px; }
     .jj-best-card { border:1px solid var(--line); border-radius:11px; padding:14px; background:rgba(255,255,255,.025); }
     .jj-best-row { display:grid; grid-template-columns:minmax(220px,1.2fr) minmax(180px,.8fr) minmax(220px,1.2fr); gap:12px; align-items:start; }
@@ -111,38 +112,59 @@ function ensureStyles() {
   document.head.appendChild(style)
 }
 
+function compactError(result, label) {
+  if (!result?.error) return null
+  const message = result.error.message || result.error.details || 'Unknown data error'
+  return `${label}: ${message}`
+}
+
 async function loadData(force = false) {
   if (!force && snapshot && Date.now() - snapshotAt < 30000) return snapshot
   if (loading) return loading
 
   loading = (async () => {
-    const [propertiesResult, dealsResult, stageResult, rawResult] = await Promise.all([
-      supabase.from('properties')
-        .select('id,address_line1,municipality,county,block,lot,verification_status'),
+    const [queueResult, dealsResult, unlinkedResult] = await Promise.all([
+      supabase.from('v_best_leads_queue')
+        .select('property_id,address_line1,municipality,county,zip,block,lot,verification_status,research_priority_score,acquisition_stage,stage_label,qualifying_signal_count,signal_id,signal_type,event_status,event_date,source_published_at,first_seen_at,last_seen_at,material_change,source_url,data_confidence,why_now,queue_next_action')
+        .eq('acquisition_stage', 'FIRST_OFFER')
+        .in('county', ['Monmouth', 'Ocean'])
+        .limit(500),
       supabase.from('deals')
         .select('id,property_id,stage,status,next_action')
         .neq('status', 'Closed'),
       supabase.from('v_acquisition_signal_stage')
-        .select('id,property_id,address_line1,municipality,county,signal_type,event_status,event_date,source_url,source_published_at,first_seen_at,review_status,material_change,acquisition_stage,acquisition_stage_label')
+        .select('id')
+        .eq('acquisition_stage', 'FIRST_OFFER')
+        .is('property_id', null)
         .in('county', ['Monmouth', 'Ocean'])
-        .order('first_seen_at', { ascending: false })
-        .limit(1500),
-      supabase.from('public_signals')
-        .select('id,facts,last_seen_at')
-        .order('first_seen_at', { ascending: false })
-        .limit(1500),
+        .limit(2000),
     ])
 
-    const rawById = new Map((rawResult.data || []).map((row) => [row.id, row]))
-    const signals = (stageResult.data || []).map((row) => {
-      const raw = rawById.get(row.id) || {}
-      return { ...row, facts: raw.facts || {}, last_seen_at: raw.last_seen_at || null }
-    })
+    const errors = [
+      compactError(queueResult, 'Verified lead queue'),
+      compactError(dealsResult, 'Deal files'),
+      compactError(unlinkedResult, 'Unlinked signal count'),
+    ].filter(Boolean)
+
+    if (queueResult.error) {
+      snapshot = {
+        leads: [],
+        deals: [],
+        unlinkedCount: 0,
+        fatalError: errors.join(' | '),
+        warnings: [],
+      }
+      snapshotAt = Date.now()
+      loading = null
+      return snapshot
+    }
 
     snapshot = {
-      properties: propertiesResult.data || [],
+      leads: queueResult.data || [],
       deals: dealsResult.data || [],
-      signals,
+      unlinkedCount: unlinkedResult.error ? null : (unlinkedResult.data || []).length,
+      fatalError: null,
+      warnings: errors,
     }
     snapshotAt = Date.now()
     loading = null
@@ -150,48 +172,31 @@ async function loadData(force = false) {
   })().catch((error) => {
     console.error('JJ best leads data', error)
     loading = null
-    return snapshot || { properties: [], deals: [], signals: [] }
+    snapshot = {
+      leads: [],
+      deals: [],
+      unlinkedCount: 0,
+      fatalError: error?.message || 'Unexpected lead-data error',
+      warnings: [],
+    }
+    snapshotAt = Date.now()
+    return snapshot
   })
 
   return loading
 }
 
 function buildLeads(data) {
-  const properties = new Map(data.properties.map((row) => [row.id, row]))
   const deals = new Map(data.deals.map((row) => [row.property_id, row]))
-  const byProperty = new Map()
-
-  for (const signal of data.signals) {
-    if (!signal.property_id) continue
-    const list = byProperty.get(signal.property_id) || []
-    list.push(signal)
-    byProperty.set(signal.property_id, list)
-  }
-
-  const leads = []
-  for (const [propertyId, signals] of byProperty.entries()) {
-    const property = properties.get(propertyId)
-    if (!property || property.verification_status !== 'Verified') continue
-
-    const propertyCheck = assessProperty(property, signals)
-    if (!propertyCheck.eligible) continue
-
-    const eligibleFirst = signals
-      .map((signal) => ({ signal, check: assessSignal(signal) }))
-      .filter(({ check }) => check.eligible && check.stage === 'FIRST_OFFER')
-      .map(({ signal }) => signal)
-
-    if (!eligibleFirst.length) continue
-
-    eligibleFirst.sort((a, b) => timingInfo(a).sort - timingInfo(b).sort)
-    const signal = eligibleFirst[0]
-    const timing = timingInfo(signal)
-    const lag = lagLabel(signal)
-    const deal = deals.get(propertyId) || null
-    const readiness = (deal ? 2 : 0) + (property.block && property.lot ? 1 : 0)
-
-    leads.push({ property, signal, deal, timing, lag, readiness, lagHours: lagHours(signal) })
-  }
+  const leads = data.leads
+    .filter((lead) => lead.verification_status === 'Verified' && lead.acquisition_stage === 'FIRST_OFFER')
+    .map((lead) => {
+      const timing = timingInfo(lead)
+      const lag = lagLabel(lead)
+      const deal = deals.get(lead.property_id) || null
+      const readiness = (deal ? 2 : 0) + (lead.block && lead.lot ? 1 : 0)
+      return { ...lead, timing, lag, deal, readiness, lagHours: lagHours(lead) }
+    })
 
   leads.sort((a, b) => {
     if (a.timing.sort !== b.timing.sort) return a.timing.sort - b.timing.sort
@@ -199,7 +204,7 @@ function buildLeads(data) {
     const aLag = a.lagHours === null ? Number.POSITIVE_INFINITY : a.lagHours
     const bLag = b.lagHours === null ? Number.POSITIVE_INFINITY : b.lagHours
     if (aLag !== bLag) return aLag - bLag
-    return String(a.property.address_line1 || '').localeCompare(String(b.property.address_line1 || ''))
+    return String(a.address_line1 || '').localeCompare(String(b.address_line1 || ''))
   })
 
   return leads
@@ -226,14 +231,37 @@ function render(firstPanel, data) {
   const old = document.querySelector('[data-jj-best-leads]')
   if (old) old.remove()
 
-  const leads = buildLeads(data)
-  const top = leads.slice(0, 5)
-  const unlinked = data.signals.filter((signal) => signal.acquisition_stage === 'FIRST_OFFER' && !signal.property_id).length
-  const sharedClock = top.length > 1 && new Set(top.map((lead) => `${lead.signal.signal_type}|${lead.signal.event_date}`)).size === 1
-
   const panel = document.createElement('section')
   panel.className = 'panel jj-best-leads'
   panel.dataset.jjBestLeads = 'true'
+
+  if (data.fatalError) {
+    panel.innerHTML = `
+      <div class="jj-best-head">
+        <div>
+          <h3>BEST LEADS RIGHT NOW</h3>
+          <p class="sub">Lead data is unavailable. JJ is not treating a failed query as zero leads.</p>
+        </div>
+        <div class="actions"><button class="secondary mini" type="button" data-jj-best-refresh>Retry</button></div>
+      </div>
+      <div class="jj-best-note bad"><strong>Lead queue could not be verified.</strong> ${esc(data.fatalError)}</div>
+    `
+    firstPanel.insertAdjacentElement('beforebegin', panel)
+    firstPanel.style.display = 'none'
+    firstPanel.dataset.jjHiddenByBestLeads = 'true'
+    return
+  }
+
+  const leads = buildLeads(data)
+  const top = leads.slice(0, 5)
+  const sharedClock = top.length > 1 && new Set(top.map((lead) => `${lead.signal_type}|${lead.event_date}`)).size === 1
+  const unlinkedText = data.unlinkedCount === null
+    ? ' · unlinked early-signal count unavailable'
+    : data.unlinkedCount
+      ? ` · ${data.unlinkedCount} early signals still need parcel matching`
+      : ''
+  const warningText = data.warnings.length ? ` Data warning: ${data.warnings.join(' | ')}` : ''
+
   panel.innerHTML = `
     <div class="jj-best-head">
       <div>
@@ -245,19 +273,22 @@ function render(firstPanel, data) {
         <button class="secondary mini" type="button" data-jj-show-all-early>Show all early signals</button>
       </div>
     </div>
-    <div class="jj-best-note"><strong>${leads.length} verified parcel-linked first-offer leads</strong>${unlinked ? ` · ${unlinked} early signals still need parcel matching` : ''}. ${sharedClock ? `The top leads currently share the same ${esc(fmtDate(top[0].signal.event_date))} event date, so readiness and detection speed are used only as tie-breakers.` : 'The queue is ordered by the timing of the verified public signal, then file readiness.'}</div>
+    <div class="jj-best-note"><strong>${leads.length} verified parcel-linked first-offer leads</strong>${esc(unlinkedText)}. ${sharedClock ? `The top leads currently share the same ${esc(fmtDate(top[0].event_date))} event date, so readiness and detection speed are used only as tie-breakers.` : 'The queue is ordered by verified timing, then file readiness.'}${warningText ? `<span class="tiny">${esc(warningText)}</span>` : ''}</div>
     <div class="jj-best-list">
-      ${top.length ? top.map((lead, index) => `
+      ${top.length ? top.map((lead, index) => {
+        const sourceUrl = safeSourceUrl(lead.source_url)
+        return `
         <article class="jj-best-card jj-lag ${esc(lead.lag.cls)}">
           <div class="jj-best-row">
             <div>
               <div class="jj-best-rank">WORK NEXT ${index + 1}</div>
-              <div class="jj-best-address">${esc(lead.property.address_line1 || 'Property')}</div>
-              <div class="sub">${esc([lead.property.municipality, lead.property.county].filter(Boolean).join(', '))}</div>
+              <div class="jj-best-address">${esc(lead.address_line1 || 'Property')}</div>
+              <div class="sub">${esc([lead.municipality, lead.county].filter(Boolean).join(', '))}</div>
               <div class="jj-best-meta">
                 <span class="pill good">Parcel verified</span>
                 ${lead.deal ? '<span class="pill good">Deal file linked</span>' : '<span class="pill warn">Deal file needed</span>'}
                 <span class="pill ${esc(lead.lag.cls)}">${esc(lead.lag.text)}</span>
+                ${Number.isFinite(Number(lead.data_confidence)) ? `<span class="pill">Evidence ${esc(lead.data_confidence)}%</span>` : ''}
               </div>
             </div>
             <div class="jj-best-clock">
@@ -271,11 +302,11 @@ function render(firstPanel, data) {
             </div>
           </div>
           <div class="jj-best-actions">
-            <button class="primary mini" type="button" data-jj-best-open="${esc(lead.property.id)}">Open deal</button>
-            ${lead.signal.source_url ? `<a class="secondary mini" href="${esc(lead.signal.source_url)}" target="_blank" rel="noreferrer">Official source</a>` : ''}
+            <button class="primary mini" type="button" data-jj-best-open="${esc(lead.property_id)}">Open deal</button>
+            ${sourceUrl ? `<a class="secondary mini" href="${esc(sourceUrl)}" target="_blank" rel="noreferrer">Official source</a>` : ''}
           </div>
         </article>
-      `).join('') : '<div class="empty">No first-offer property currently passes the full evidence gate.</div>'}
+      `}).join('') : '<div class="empty">No property currently passes the full verified first-offer evidence gate.</div>'}
     </div>
   `
 
