@@ -17,9 +17,12 @@ const FIRST_OFFER_KINDS = new Set([
   'water_sewer_delinquency',
   'abandoned_property',
 ])
+const RESOLVED_STATUS = /cancel|withdraw|dismiss|on hold|bankrupt|adjourn|redeem|satisf|sold|sale held|closed|completed|date passed|past scheduled sale|historical tax-sale/i
+
 export function safeSourceUrl(value) {
   try { const url = new URL(value); return ['https:', 'http:'].includes(url.protocol) ? url.href : null } catch { return null }
 }
+
 export function assessSignal(signal, now = Date.now()) {
   const reasons = []
   const status = String(signal.event_status || '')
@@ -28,14 +31,23 @@ export function assessSignal(signal, now = Date.now()) {
   // source_published_at, first_seen_at is a safer freshness fallback than a future sale date.
   const dated = timestamp(signal.source_published_at || signal.facts?.source_published_at || signal.first_seen_at || signal.event_date)
   const event = timestamp(signal.event_date)
+  const kind = String(signal.signal_type || '').toLowerCase()
+
   if (['ignored', 'rejected'].includes(String(signal.review_status).toLowerCase())) reasons.push('Record excluded from review')
   if (!safeSourceUrl(signal.source_url)) reasons.push('Source URL missing or invalid')
   if (signal.facts?.official_source !== true) reasons.push('Official-source provenance not established')
   if (!Number.isFinite(checked) || checked > now || now - checked > 7 * DAY) reasons.push('Source check missing or older than 7 days')
   if (!Number.isFinite(dated)) reasons.push('Source/event date missing or invalid')
   if (!status.trim()) reasons.push('Current event status unknown')
-  if (/cancel|withdraw|dismiss|on hold|bankrupt|adjourn|redeem|satisf|sold|sale held|closed|completed/i.test(status)) reasons.push('Status requires resolution before owner-acquisition ranking')
-  const kind = String(signal.signal_type || '').toLowerCase()
+  if (RESOLVED_STATUS.test(status)) reasons.push('Status requires resolution before owner-acquisition ranking')
+
+  // A municipal tax-sale list is actionable only while its official sale date is known
+  // and still ahead. Discovering an old list today must never make it a fresh lead.
+  if (kind === 'municipal_tax_sale') {
+    if (!Number.isFinite(event)) reasons.push('Municipal tax-sale date not established')
+    else if (event < now) reasons.push('Municipal tax-sale date has passed; current redemption/status must be re-verified')
+  }
+
   const lateKind = /sheriff|auction/.test(kind) || kind === 'foreclosure_listing_publication'
   const stage = signal.acquisition_stage || (lateKind ? 'LATE_PRE_SALE' : (FIRST_OFFER_KINDS.has(kind) || /foreclosure|lis_pendens/.test(kind)) ? 'FIRST_OFFER' : 'SUPPORTING')
   if (!['FIRST_OFFER', 'LATE_PRE_SALE'].includes(stage)) reasons.push('Supporting or post-foreclosure record; not an owner-acquisition lead')
@@ -43,6 +55,7 @@ export function assessSignal(signal, now = Date.now()) {
   if (stage === 'LATE_PRE_SALE' && (!Number.isFinite(event) || event < now)) reasons.push('Upcoming sale date not established')
   return { eligible: reasons.length === 0, reasons, stage, signal }
 }
+
 export function assessProperty(property, signals, now = Date.now()) {
   const records = signals.filter(s => s.property_id === property?.id).map(s => assessSignal(s, now))
   const reasons = []
@@ -51,6 +64,6 @@ export function assessProperty(property, signals, now = Date.now()) {
   const eligible = records.filter(r => r.eligible)
   if (records.length && !eligible.length) reasons.push('No linked record passes current evidence checks')
   // Contrary status must be resolved even if an older positive record still exists.
-  if (records.some(r => /cancel|withdraw|dismiss|on hold|bankrupt|adjourn|redeem|satisf|sold|sale held|closed|completed/i.test(String(r.signal.event_status || '')) && !['ignored','rejected'].includes(String(r.signal.review_status).toLowerCase()))) reasons.push('Conflicting or resolved status exists in the linked records')
+  if (records.some(r => RESOLVED_STATUS.test(String(r.signal.event_status || '')) && !['ignored','rejected'].includes(String(r.signal.review_status).toLowerCase()))) reasons.push('Conflicting or resolved status exists in the linked records')
   return { eligible: reasons.length === 0 && eligible.length > 0, reasons, records }
 }
