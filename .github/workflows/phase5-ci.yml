@@ -1,18 +1,19 @@
-name: Phase 5 CI
+name: JJ Holdings CI
 
 on:
   push:
     branches:
-      - chatgpt/phase-5-ocean-monmouth-moat
+      - 'chatgpt/**'
   pull_request:
     branches:
-      - chatgpt/phase-4-property-intelligence
+      - 'chatgpt/**'
+      - main
 
 permissions:
   contents: read
 
 jobs:
-  frontend-build:
+  frontend-build-and-lead-gates:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -26,3 +27,5 @@ jobs:
           cache-dependency-path: app/package-lock.json
       - run: npm ci
       - run: npm run build
+      - name: Run verified-lead regression tests
+        run: node --test tests/*.test.mjs

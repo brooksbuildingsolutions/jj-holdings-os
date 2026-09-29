@@ -1,3 +1,4 @@
+import { assessProperty, safeSourceUrl } from './lead-evidence.mjs'
 import './styles.css'
 import { isConfigured, supabase } from './supabase.js'
 
@@ -477,6 +478,10 @@ function signalRows(signals, limit = 12) {
   }).join('')
 }
 
+function hasLinkedPublicSignal(propertyId) {
+  return assessProperty(state.properties.find(p => p.id === propertyId), state.signals).eligible
+}
+
 function commandView() {
   const changes = [...(state.meaningfulChanges || [])]
     .filter((change) => change && (isTargetCounty(change.county) || isTargetCounty(change.county_name) || !change.county || !change.county_name))
@@ -484,12 +489,12 @@ function commandView() {
     .slice(0, 6)
 
   const monmouthProperties = [...state.properties]
-    .filter((property) => isTargetCounty(property.county) && property.county?.toUpperCase() === 'MONMOUTH')
+    .filter((property) => isTargetCounty(property.county) && property.county?.toUpperCase() === 'MONMOUTH' && hasLinkedPublicSignal(property.id))
     .sort((a, b) => (Number(getPropertyIntelligence(b.id)?.opportunity_score || 0)) - (Number(getPropertyIntelligence(a.id)?.opportunity_score || 0)))
     .slice(0, 5)
 
   const oceanProperties = [...state.properties]
-    .filter((property) => isTargetCounty(property.county) && property.county?.toUpperCase() === 'OCEAN')
+    .filter((property) => isTargetCounty(property.county) && property.county?.toUpperCase() === 'OCEAN' && hasLinkedPublicSignal(property.id))
     .sort((a, b) => (Number(getPropertyIntelligence(b.id)?.opportunity_score || 0)) - (Number(getPropertyIntelligence(a.id)?.opportunity_score || 0)))
     .slice(0, 5)
 
@@ -590,19 +595,20 @@ function feedsView() {
 
 function getPropertyRows() {
   const sortedProperties = [...state.properties].sort((a, b) => {
-    const aScore = Number(getPropertyIntelligence(a.id)?.opportunity_score || 0)
-    const bScore = Number(getPropertyIntelligence(b.id)?.opportunity_score || 0)
+    const aScore = hasLinkedPublicSignal(a.id) ? Number(getPropertyIntelligence(a.id)?.opportunity_score || 0) : -1
+    const bScore = hasLinkedPublicSignal(b.id) ? Number(getPropertyIntelligence(b.id)?.opportunity_score || 0) : -1
     return bScore - aScore
   })
 
   return sortedProperties.map((property) => {
     const intelligence = getPropertyIntelligence(property.id)
-    const score = Number(intelligence?.opportunity_score || 0)
+    const linkedSignal = hasLinkedPublicSignal(property.id)
+    const score = linkedSignal ? Number(intelligence?.opportunity_score || 0) : null
     const statusLabel = intelligence?.status || intelligence?.intelligence_status || (intelligence ? 'Analyzed' : 'Not analyzed')
-    const nextBestAction = intelligence?.next_best_action || intelligence?.next_action || 'Review property facts and source records'
+    const nextBestAction = linkedSignal ? (intelligence?.next_best_action || intelligence?.next_action || 'Review property facts and source records') : 'Research only — verify a current official distress record before visiting or outreach'
     return `<tr>
       <td>${escapeHtml(property.address_line1 || '—')}</td>
-      <td>${Number.isFinite(score) ? `${score}` : '—'}</td>
+      <td>${linkedSignal && Number.isFinite(score) ? `${score}` : 'Research only'}</td>
       <td><span class="pill ${intelligence ? 'good' : 'warn'}">${escapeHtml(statusLabel)}</span></td>
       <td>${escapeHtml(nextBestAction)}</td>
       <td><button class="secondary mini" data-open-property="${property.id}">Open</button></td>
@@ -633,6 +639,7 @@ function dealNextAction(propertyId) {
 }
 
 function propertyDetailView(property) {
+  const evidence = assessProperty(property, state.signals)
   const intelligence = getPropertyIntelligence(property.id)
   const riskContext = normalizeRiskContext(intelligence)
   const market = intelligence?.market_facts || {}
@@ -647,7 +654,7 @@ function propertyDetailView(property) {
   const priceLadder = buildAcquisitionPriceLadder(property, intelligence)
   const rehabScenarios = buildRehabScenarios()
 
-  const opportunityScore = Number(intelligence?.opportunity_score ?? 0)
+  const opportunityScore = hasLinkedPublicSignal(property.id) ? Number(intelligence?.opportunity_score ?? 0) : 0
   const timingScore = Number(intelligence?.timing_score ?? 0)
   const dataConfidence = Number(intelligence?.data_confidence ?? 0)
   const economicsScore = Number(intelligence?.economics_score ?? intelligence?.economics_data_score ?? 0)
@@ -678,8 +685,15 @@ function propertyDetailView(property) {
       </div>
       <div id="intelligence-status" class="status">${state.isRefreshing ? 'Analyzing…' : (intelligence ? 'Live intelligence loaded.' : 'No intelligence record yet.')}</div>
 
+      <section class="panel" data-jj-evidence-check>
+        <h3>Lead evidence checks</h3>
+        <p><strong>${evidence.eligible ? 'Current evidence checks passed — underwriting still required' : 'Research only — acquisition ranking blocked'}</strong></p>
+        <p>${escapeHtml(evidence.reasons.join(' · ') || 'Source, dates, status and recorded parcel verification pass the current rules.')}</p>
+        <p class="sub">Checks use stored records: source observation within 7 days; early-stage evidence within 90 days. A refresh does not guarantee new source retrieval. These checks do not establish payoff, clear title, owner willingness or a right to buy.</p>
+        <div class="table-wrap"><table><thead><tr><th>Record / status</th><th>Event date</th><th>Source last observed</th><th>Evidence result</th><th>Source</th></tr></thead><tbody>${evidence.records.map(r => `<tr><td>${escapeHtml(r.signal.signal_type || 'Public record')} · ${escapeHtml(r.signal.event_status || 'Unknown')}</td><td>${escapeHtml(r.signal.event_date || 'Unknown')}</td><td>${escapeHtml(r.signal.last_seen_at || 'Never')}</td><td>${escapeHtml(r.reasons.join(' · ') || 'Passes record checks')}</td><td>${safeSourceUrl(r.signal.source_url) ? `<a href="${escapeHtml(safeSourceUrl(r.signal.source_url))}" target="_blank" rel="noopener noreferrer">Evidence source</a>` : 'Unavailable'}</td></tr>`).join('') || '<tr><td colspan="5">No linked evidence. Property facts alone do not establish distress.</td></tr>'}</tbody></table></div>
+      </section>
       <div class="metrics detail-metrics">
-        <div class="card"><small>Opportunity score</small><strong class="metric">${Number.isFinite(opportunityScore) ? opportunityScore : '—'}</strong><span class="metric-note">Operational-priority score · not a valuation</span></div>
+        <div class="card"><small>Opportunity score</small><strong class="metric">${evidence.eligible && Number.isFinite(opportunityScore) ? opportunityScore : 'Research only'}</strong><span class="metric-note">Operational-priority score · not a valuation</span></div>
         <div class="card"><small>Timing score</small><strong class="metric">${Number.isFinite(timingScore) ? timingScore : '—'}</strong><span class="metric-note">Public timing readiness</span></div>
         <div class="card"><small>Data confidence</small><strong class="metric">${Number.isFinite(dataConfidence) ? dataConfidence : '—'}</strong><span class="metric-note">Public-source confidence</span></div>
         <div class="card"><small>Economics-data score</small><strong class="metric">${Number.isFinite(economicsScore) ? economicsScore : '—'}</strong><span class="metric-note">Assessment and sale context</span></div>
@@ -688,7 +702,7 @@ function propertyDetailView(property) {
       <div class="grid-2" style="margin-top: 18px;">
         <section class="panel">
           <h3>WHY NOW</h3>
-          <p>${escapeHtml(intelligence?.why_now || intelligence?.summary || 'No why-now summary yet. Refresh intelligence when the property record is ready.')}</p>
+          <p>${escapeHtml(evidence.eligible ? (intelligence?.why_now || 'Current evidence checks passed.') : evidence.reasons.join(' · '))}</p>
         </section>
         <section class="panel">
           <h3>NEXT ACTION</h3>
@@ -737,7 +751,7 @@ function propertyDetailView(property) {
               <tbody>${dealRadar.map((item) => `<tr><td>${escapeHtml(item.label)}</td><td>${escapeHtml(String(item.value))}</td></tr>`).join('')}</tbody>
             </table>
           </div>
-          <p style="margin-top: 12px;"><strong>Why JJ flagged this</strong><br>${escapeHtml(intelligence?.why_now || 'The current data supports a timing opportunity with source-backed public record and parcel facts.')}</p>
+          <p style="margin-top: 12px;"><strong>Why JJ flagged this</strong><br>${escapeHtml(intelligence?.why_now || 'No verified timing conclusion is available.')}</p>
           <p><strong>What could kill this deal</strong><br>${escapeHtml(riskContext.riskFlags.length ? riskContext.riskFlags.join(', ') : 'Title, lien, environmental, or market timing risk remains unresolved until verified.')}</p>
           <p><strong>Missing information</strong><br>${escapeHtml(intelligence?.missing_information || 'Title, payoff, and final repair scope remain unverified and should be confirmed before any offer.')}</p>
         </section>
@@ -746,7 +760,7 @@ function propertyDetailView(property) {
       <div class="grid-2" style="margin-top: 18px;">
         <section class="panel">
           <h3>WHY JJ FLAGGED THIS</h3>
-          <p>${escapeHtml(intelligence?.why_now || intelligence?.summary || 'No why-now summary yet. Refresh intelligence when the property record is ready.')}</p>
+          <p>${escapeHtml(evidence.eligible ? (intelligence?.why_now || 'Current evidence checks passed.') : evidence.reasons.join(' · '))}</p>
         </section>
         <section class="panel">
           <h3>NEXT ACTION</h3>
@@ -1144,3 +1158,4 @@ async function start() {
 }
 
 start()
+
