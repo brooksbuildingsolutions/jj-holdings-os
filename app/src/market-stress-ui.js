@@ -66,7 +66,6 @@ function ensureStyles() {
     .jj-market-stat small { display:block; color:var(--muted); margin-bottom:5px; }
     .jj-market-stat strong { display:block; font-size:18px; line-height:1.15; }
     .jj-market-stat span { display:block; color:var(--muted); font-size:11px; margin-top:4px; }
-    .jj-market-gap { color:#e9be67 !important; }
     .jj-market-source { margin-top:10px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
     .jj-arv-stress { border-color:rgba(233,190,103,.5); }
     .jj-arv-cards { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin-top:10px; }
@@ -147,13 +146,15 @@ function commandAnchor() {
 }
 
 async function mountMarket(force = false) {
+  if (!force && document.querySelector('[data-jj-market-stress]')) return
   const anchor = commandAnchor()
   if (!anchor?.node) return
   ensureStyles()
 
   try {
     const rows = await loadMarket(force)
-    if (!commandAnchor()?.node) return
+    const currentAnchor = commandAnchor()
+    if (!currentAnchor?.node) return
     document.querySelector('[data-jj-market-stress]')?.remove()
 
     const panel = document.createElement('section')
@@ -171,7 +172,7 @@ async function mountMarket(force = false) {
       <div class="jj-market-counties">${rows.length ? rows.sort((a,b) => String(a.county).localeCompare(String(b.county))).map(countyCard).join('') : '<div class="empty">Market-stress data is unavailable.</div>'}</div>
       <p class="sub" style="margin-top:10px">A foreclosure or lis pendens signal is not proof of equity or a viable acquisition. Title, liens, payoff, seller authority/willingness, rehab, legal gates and comp-backed ARV still have to pass.</p>
     `
-    anchor.node.insertAdjacentElement(anchor.position, panel)
+    currentAnchor.node.insertAdjacentElement(currentAnchor.position, panel)
   } catch (error) {
     console.error('JJ market stress', error)
   }
