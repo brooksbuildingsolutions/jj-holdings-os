@@ -27,8 +27,9 @@ export function assessSignal(signal, now = Date.now()) {
   const reasons = []
   const status = String(signal.event_status || '')
   const checked = timestamp(signal.last_seen_at)
-  // Prefer an actual publication/effective source date. If the raw signal query omits
-  // source_published_at, first_seen_at is a safer freshness fallback than a future sale date.
+  // For ordinary early-stage records, publication/effective date is the freshness anchor.
+  // Municipal tax-sale lists are different: an older publication can still be current when
+  // the official page was freshly rechecked and the stated sale date is still ahead.
   const dated = timestamp(signal.source_published_at || signal.facts?.source_published_at || signal.first_seen_at || signal.event_date)
   const event = timestamp(signal.event_date)
   const kind = String(signal.signal_type || '').toLowerCase()
@@ -42,7 +43,8 @@ export function assessSignal(signal, now = Date.now()) {
   if (RESOLVED_STATUS.test(status)) reasons.push('Status requires resolution before owner-acquisition ranking')
 
   // A municipal tax-sale list is actionable only while its official sale date is known
-  // and still ahead. Discovering an old list today must never make it a fresh lead.
+  // and still ahead. A freshly rechecked official list may remain valid even when the
+  // original publication date is older than 90 days.
   if (kind === 'municipal_tax_sale') {
     if (!Number.isFinite(event)) reasons.push('Municipal tax-sale date not established')
     else if (event < now) reasons.push('Municipal tax-sale date has passed; current redemption/status must be re-verified')
@@ -51,7 +53,7 @@ export function assessSignal(signal, now = Date.now()) {
   const lateKind = /sheriff|auction/.test(kind) || kind === 'foreclosure_listing_publication'
   const stage = signal.acquisition_stage || (lateKind ? 'LATE_PRE_SALE' : (FIRST_OFFER_KINDS.has(kind) || /foreclosure|lis_pendens/.test(kind)) ? 'FIRST_OFFER' : 'SUPPORTING')
   if (!['FIRST_OFFER', 'LATE_PRE_SALE'].includes(stage)) reasons.push('Supporting or post-foreclosure record; not an owner-acquisition lead')
-  if (stage === 'FIRST_OFFER' && Number.isFinite(dated) && (dated > now || now - dated > 90 * DAY)) reasons.push('Early-stage evidence is future-dated or older than 90 days')
+  if (stage === 'FIRST_OFFER' && kind !== 'municipal_tax_sale' && Number.isFinite(dated) && (dated > now || now - dated > 90 * DAY)) reasons.push('Early-stage evidence is future-dated or older than 90 days')
   if (stage === 'LATE_PRE_SALE' && (!Number.isFinite(event) || event < now)) reasons.push('Upcoming sale date not established')
   return { eligible: reasons.length === 0, reasons, stage, signal }
 }
