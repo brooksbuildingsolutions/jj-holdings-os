@@ -50,6 +50,20 @@ test('municipal tax sale is recognized as first-offer evidence without a precomp
   review_status:'New',
 },now).eligible,true))
 
+test('freshly rechecked future municipal tax sale remains current even when publication is old',()=>assert.equal(assessSignal({
+  property_id:'p',
+  signal_type:'municipal_tax_sale',
+  acquisition_stage:'FIRST_OFFER',
+  event_status:'Listed for municipal tax sale',
+  event_date:'2026-11-18T16:00:00Z',
+  source_published_at:'2025-09-20T16:00:00Z',
+  first_seen_at:'2026-09-25T18:12:00Z',
+  last_seen_at:'2026-09-25T19:00:00Z',
+  source_url:'https://example.gov/tax-sale',
+  facts:{official_source:true},
+  review_status:'New',
+},now).eligible,true))
+
 test('past municipal tax-sale date is blocked even when discovered recently',()=>assert.equal(assessSignal({
   property_id:'p',
   signal_type:'municipal_tax_sale',
