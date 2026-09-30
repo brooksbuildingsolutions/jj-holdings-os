@@ -1,0 +1,1 @@
+alter view public.v_first_offer_source_readiness set (security_invoker = true);

@@ -1,0 +1,2 @@
+alter table public.deals drop constraint if exists deals_stage_check;
+alter table public.deals add constraint deals_stage_check check (stage = any (array['Research'::text,'Seller conversation'::text,'Underwriting'::text,'Due diligence'::text,'Offer preparation'::text,'Offer submitted'::text,'Under contract'::text,'Disposition'::text,'Closing'::text,'Renovation'::text,'Listed'::text,'Sold / closed'::text,'Hold / passed'::text]));
