@@ -18,18 +18,47 @@ const FIRST_OFFER_KINDS = new Set([
   'abandoned_property',
 ])
 const RESOLVED_STATUS = /cancel|withdraw|dismiss|on hold|bankrupt|adjourn|redeem|satisf|sold|sale held|closed|completed|date passed|past scheduled sale|historical tax-sale/i
+const FORECLOSURE_KINDS = /foreclosure|lis_pendens|notice_of_intent|mortgage_default|sheriff|auction/
 
 export function safeSourceUrl(value) {
   try { const url = new URL(value); return ['https:', 'http:'].includes(url.protocol) ? url.href : null } catch { return null }
+}
+
+function njEvidenceIntegrity(signal, reasons) {
+  const kind = String(signal.signal_type || '').toLowerCase()
+  const facts = signal.facts || {}
+
+  // Research correction: a municipal code violation does not, by itself, establish a lien.
+  if (kind === 'code_violation' && (facts.lien === true || facts.has_lien === true) && facts.lien_verified !== true && facts.recorded_lien !== true) {
+    reasons.push('Code violation does not establish a lien; recorded/official lien evidence required')
+  }
+
+  // Research correction: distress data is evidence about a property/case, not proof of owner intent.
+  if (facts.owner_motivated === true && facts.owner_motivation_verified !== true) {
+    reasons.push('Owner motivation inferred from distress data rather than directly verified')
+  }
+
+  // NJ is judicial. A generic marketing-list foreclosure label is not enough for a verified court stage.
+  if (FORECLOSURE_KINDS.test(kind) && facts.official_source === true) {
+    const hasStageEvidence = Boolean(
+      facts.noi || facts.complaint_filed || facts.case_number || facts.default_entered ||
+      facts.final_judgment || facts.writ_of_execution || facts.sheriff_sale_date ||
+      signal.event_date || kind === 'notice_of_intent' || kind === 'foreclosure_complaint' ||
+      /sheriff|auction/.test(kind)
+    )
+    if (!hasStageEvidence) reasons.push('NJ foreclosure stage not established from the linked official record')
+  }
+
+  // A sheriff listing is late-stage evidence, not “first dibs” or proof of a private purchase right.
+  if (/sheriff|auction/.test(kind) && (facts.first_dibs === true || facts.private_purchase_right === true)) {
+    reasons.push('Sheriff listing does not create a private purchase right or first-dibs status')
+  }
 }
 
 export function assessSignal(signal, now = Date.now()) {
   const reasons = []
   const status = String(signal.event_status || '')
   const checked = timestamp(signal.last_seen_at)
-  // For ordinary early-stage records, publication/effective date is the freshness anchor.
-  // Municipal tax-sale lists are different: an older publication can still be current when
-  // the official page was freshly rechecked and the stated sale date is still ahead.
   const dated = timestamp(signal.source_published_at || signal.facts?.source_published_at || signal.first_seen_at || signal.event_date)
   const event = timestamp(signal.event_date)
   const kind = String(signal.signal_type || '').toLowerCase()
@@ -42,9 +71,8 @@ export function assessSignal(signal, now = Date.now()) {
   if (!status.trim()) reasons.push('Current event status unknown')
   if (RESOLVED_STATUS.test(status)) reasons.push('Status requires resolution before owner-acquisition ranking')
 
-  // A municipal tax-sale list is actionable only while its official sale date is known
-  // and still ahead. A freshly rechecked official list may remain valid even when the
-  // original publication date is older than 90 days.
+  njEvidenceIntegrity(signal, reasons)
+
   if (kind === 'municipal_tax_sale') {
     if (!Number.isFinite(event)) reasons.push('Municipal tax-sale date not established')
     else if (event < now) reasons.push('Municipal tax-sale date has passed; current redemption/status must be re-verified')
@@ -65,7 +93,6 @@ export function assessProperty(property, signals, now = Date.now()) {
   if (!records.length) reasons.push('No linked public distress evidence')
   const eligible = records.filter(r => r.eligible)
   if (records.length && !eligible.length) reasons.push('No linked record passes current evidence checks')
-  // Contrary status must be resolved even if an older positive record still exists.
   if (records.some(r => RESOLVED_STATUS.test(String(r.signal.event_status || '')) && !['ignored','rejected'].includes(String(r.signal.review_status).toLowerCase()))) reasons.push('Conflicting or resolved status exists in the linked records')
   return { eligible: reasons.length === 0 && eligible.length > 0, reasons, records }
 }
