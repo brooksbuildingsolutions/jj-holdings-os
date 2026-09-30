@@ -3,7 +3,7 @@ const TAB_RULES = [
   ['Seller', ['Public owner & deed snapshot','Owner / contact research','Seller situation','Outreach log']],
   ['Numbers', ['Title & equity research','Underwriting','BBS rehab scope']],
   ['Offer', ['Offer Lab','Transaction gates']],
-  ['Buyer / Exit', ['Capital / buyer network','Buyer / disposition','Actual results & lessons']],
+  ['Buyer / Exit', ['Capital / buyer network','Buyer / disposition','Buyer match suggestions','Actual results & lessons']],
   ['Records', ['Evidence trail','Deal documents']],
 ]
 
