@@ -44,13 +44,18 @@ function applyTab(deal,tab){
 }
 
 function addSellerReadiness(deal){
-  const pipe=deal.querySelector('.jj-v6-pipeline');if(!pipe||pipe.querySelector('[data-jj-v7-seller-step]'))return
+  const pipe=deal.querySelector('.jj-v6-pipeline');if(!pipe)return
   const sellerCard=deal.querySelector('[data-jj-v62-seller]')
   const status=sellerCard?.querySelector('select[name="conversation_status"]')?.value || 'Not contacted'
   const ready=['Qualified','Follow-up'].includes(status)
-  const step=document.createElement('div');step.className=`jj-v6-step ${ready?'good':'warn'}`;step.dataset.jjV7SellerStep='true';step.innerHTML=`<small>Seller situation</small><strong>${ready?'READY':'NEXT'}</strong><span class="tiny">${ready?'Real seller goal/timeline recorded':'Learn the seller’s actual goal, timeline and constraints'}</span>`
-  const children=[...pipe.children];const underwrite=children.find(x=>x.querySelector('small')?.textContent?.includes('Underwrite'))
-  if(underwrite)pipe.insertBefore(step,underwrite);else pipe.appendChild(step)
+  let step=pipe.querySelector('[data-jj-v7-seller-step]')
+  if(!step){
+    step=document.createElement('div');step.dataset.jjV7SellerStep='true'
+    const children=[...pipe.children];const underwrite=children.find(x=>x.querySelector('small')?.textContent?.includes('Underwrite'))
+    if(underwrite)pipe.insertBefore(step,underwrite);else pipe.appendChild(step)
+  }
+  step.className=`jj-v6-step ${ready?'good':'warn'}`
+  step.innerHTML=`<small>Seller situation</small><strong>${ready?'READY':'NEXT'}</strong><span class="tiny">${ready?'Real seller goal/timeline recorded':'Learn the seller’s actual goal, timeline and constraints'}</span>`
   pipe.style.gridTemplateColumns='repeat(6,minmax(0,1fr))'
 }
 
