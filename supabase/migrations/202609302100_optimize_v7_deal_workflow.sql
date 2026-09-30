@@ -1,0 +1,21 @@
+drop policy if exists seller_situations_owner on public.seller_situations;
+create policy seller_situations_owner on public.seller_situations for all to authenticated using (owner_user_id=(select auth.uid())) with check (owner_user_id=(select auth.uid()));
+drop policy if exists offer_scenarios_owner on public.offer_scenarios;
+create policy offer_scenarios_owner on public.offer_scenarios for all to authenticated using (owner_user_id=(select auth.uid())) with check (owner_user_id=(select auth.uid()));
+drop policy if exists deal_dispositions_owner on public.deal_dispositions;
+create policy deal_dispositions_owner on public.deal_dispositions for all to authenticated using (owner_user_id=(select auth.uid())) with check (owner_user_id=(select auth.uid()));
+drop policy if exists deal_buyer_offers_owner on public.deal_buyer_offers;
+create policy deal_buyer_offers_owner on public.deal_buyer_offers for all to authenticated using (owner_user_id=(select auth.uid())) with check (owner_user_id=(select auth.uid()));
+drop policy if exists deal_actuals_owner on public.deal_actuals;
+create policy deal_actuals_owner on public.deal_actuals for all to authenticated using (owner_user_id=(select auth.uid())) with check (owner_user_id=(select auth.uid()));
+
+create index if not exists seller_situations_owner_idx on public.seller_situations(owner_user_id);
+create index if not exists offer_scenarios_owner_idx on public.offer_scenarios(owner_user_id);
+create index if not exists deal_dispositions_owner_idx on public.deal_dispositions(owner_user_id);
+create index if not exists deal_dispositions_deal_idx on public.deal_dispositions(deal_id);
+create index if not exists deal_dispositions_buyer_idx on public.deal_dispositions(selected_buyer_id);
+create index if not exists deal_buyer_offers_owner_idx on public.deal_buyer_offers(owner_user_id);
+create index if not exists deal_buyer_offers_property_idx on public.deal_buyer_offers(property_id);
+create index if not exists deal_buyer_offers_buyer_idx on public.deal_buyer_offers(capital_partner_id);
+create index if not exists deal_actuals_owner_idx on public.deal_actuals(owner_user_id);
+create index if not exists deal_actuals_deal_idx on public.deal_actuals(deal_id);
