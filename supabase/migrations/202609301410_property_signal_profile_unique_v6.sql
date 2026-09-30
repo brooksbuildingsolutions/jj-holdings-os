@@ -1,0 +1,1 @@
+create unique index if not exists property_signal_profiles_property_unique on public.property_signal_profiles(property_id);
